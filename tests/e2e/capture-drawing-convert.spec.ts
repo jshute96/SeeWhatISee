@@ -225,13 +225,18 @@ test('convert: the submenu stays put when the window resizes', async ({
   // The submenu's `top` comes from the item it hangs off, and the
   // menu is re-placed on every window resize — so the two have to
   // still line up afterwards, and the submenu has to stay on screen.
+  // The check retries because the browser dispatches `resize` after
+  // `setViewportSize` has already resolved, so the re-place can land
+  // after the first measurement.
   const expectAttached = async (): Promise<void> => {
-    const item = await capturePage.locator('#convert-last').boundingBox();
-    const row = await capturePage.locator('#convert-row').boundingBox();
-    if (!item || !row) throw new Error('convert item / submenu has no box');
-    expect(Math.abs(row.y - (item.y + item.height - 2))).toBeLessThan(1.5);
-    const viewportH = capturePage.viewportSize()!.height;
-    expect(row.y + row.height).toBeLessThanOrEqual(viewportH);
+    await expect(async () => {
+      const item = await capturePage.locator('#convert-last').boundingBox();
+      const row = await capturePage.locator('#convert-row').boundingBox();
+      if (!item || !row) throw new Error('convert item / submenu has no box');
+      expect(Math.abs(row.y - (item.y + item.height - 2))).toBeLessThan(1.5);
+      const viewportH = capturePage.viewportSize()!.height;
+      expect(row.y + row.height).toBeLessThanOrEqual(viewportH);
+    }).toPass({ timeout: 5000 });
   };
 
   await dragRect(capturePage, { xPct: 0.2, yPct: 0.2 }, { xPct: 0.8, yPct: 0.8 });

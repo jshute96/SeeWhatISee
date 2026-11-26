@@ -46,17 +46,47 @@ async function readNaturalSize(
   });
 }
 
-// Wait for the preview image to finish decoding a freshly assigned
-// `src`. Every View cropped / Undo click swaps the data URL, and the
-// natural-size assertions below have to run against the new bytes.
+// Open the Capture page and start recording which `src` the preview
+// image last fired `load` for. `waitForImageSwap` needs that record:
+// `naturalWidth` alone changes before the `load` event, and the page
+// re-fits the image to the window in its own `load` listener. A drag
+// started in that gap measures the old overlay box and draws the crop
+// in the wrong place. This listener is added after the page's own, so
+// once it has fired for the current `src`, the re-fit is done too.
+async function openViewCropFlow(
+  ...args: Parameters<typeof openDetailsFlow>
+): ReturnType<typeof openDetailsFlow> {
+  const flow = await openDetailsFlow(...args);
+  await flow.capturePage.evaluate(() => {
+    const img = document.getElementById('preview') as HTMLImageElement;
+    img.addEventListener('load', () => {
+      (window as unknown as { __previewLoadedSrc?: string }).__previewLoadedSrc = img.src;
+    });
+  });
+  return flow;
+}
+
+// Wait until the preview image has loaded and laid out its current
+// `src`. Every View cropped / Undo / Reset click swaps the data URL,
+// and both the natural-size assertions and the next drag have to run
+// against the new image.
+async function waitForImageSwap(
+  capturePage: import('@playwright/test').Page,
+): Promise<void> {
+  await capturePage.waitForFunction(() => {
+    const img = document.getElementById('preview') as HTMLImageElement;
+    return (window as unknown as { __previewLoadedSrc?: string }).__previewLoadedSrc === img.src;
+  });
+}
+
+// `waitForImageSwap`, plus a check that the new image has the
+// expected natural width.
 async function waitForNaturalWidth(
   capturePage: import('@playwright/test').Page,
   expected: number,
 ): Promise<void> {
-  await capturePage.waitForFunction(
-    (w) => (document.getElementById('preview') as HTMLImageElement).naturalWidth === w,
-    expected,
-  );
+  await waitForImageSwap(capturePage);
+  expect((await readNaturalSize(capturePage)).w).toBe(expected);
 }
 
 test('view cropped: re-frames the image around the crop and Undo restores it', async ({
@@ -64,7 +94,7 @@ test('view cropped: re-frames the image around the crop and Undo restores it', a
   fixtureServer,
   getServiceWorker,
 }) => {
-  const { openerPage, capturePage } = await openDetailsFlow(
+  const { openerPage, capturePage } = await openViewCropFlow(
     extensionContext,
     fixtureServer,
     getServiceWorker,
@@ -84,6 +114,7 @@ test('view cropped: re-frames the image around the crop and Undo restores it', a
   await expect(btn).toBeEnabled();
 
   await clickMoreMenuItem(capturePage, '#view-cropped');
+  await waitForImageSwap(capturePage);
 
   // The base image is now the crop: half the width and height (±1px
   // for the crop percentages rounding to whole pixels), and the crop
@@ -114,7 +145,7 @@ test('view cropped: Ctrl+Y re-applies an undone re-frame, undoably', async ({
   fixtureServer,
   getServiceWorker,
 }) => {
-  const { openerPage, capturePage } = await openDetailsFlow(
+  const { openerPage, capturePage } = await openViewCropFlow(
     extensionContext,
     fixtureServer,
     getServiceWorker,
@@ -125,6 +156,7 @@ test('view cropped: Ctrl+Y re-applies an undone re-frame, undoably', async ({
   await capturePage.locator('#tool-crop').click();
   await dragRect(capturePage, { xPct: 0.25, yPct: 0.25 }, { xPct: 0.75, yPct: 0.75 });
   await clickMoreMenuItem(capturePage, '#view-cropped');
+  await waitForImageSwap(capturePage);
   const cropped = await readNaturalSize(capturePage);
   await capturePage.locator('#undo').click();
   await waitForNaturalWidth(capturePage, full.w);
@@ -156,7 +188,7 @@ test('view cropped: crops again inside the already-cropped image', async ({
   fixtureServer,
   getServiceWorker,
 }) => {
-  const { openerPage, capturePage } = await openDetailsFlow(
+  const { openerPage, capturePage } = await openViewCropFlow(
     extensionContext,
     fixtureServer,
     getServiceWorker,
@@ -174,6 +206,7 @@ test('view cropped: crops again inside the already-cropped image', async ({
   // as far as the crop tool is concerned.
   await dragRect(capturePage, { xPct: 0.25, yPct: 0.25 }, { xPct: 0.75, yPct: 0.75 });
   await clickMoreMenuItem(capturePage, '#view-cropped');
+  await waitForImageSwap(capturePage);
   const twice = await readNaturalSize(capturePage);
   expect(Math.abs(twice.w - full.w / 4)).toBeLessThanOrEqual(1);
   expect(Math.abs(twice.h - full.h / 4)).toBeLessThanOrEqual(1);
@@ -186,7 +219,7 @@ test('view cropped: Reset returns to the original capture from a crop-of-a-crop'
   fixtureServer,
   getServiceWorker,
 }) => {
-  const { openerPage, capturePage } = await openDetailsFlow(
+  const { openerPage, capturePage } = await openViewCropFlow(
     extensionContext,
     fixtureServer,
     getServiceWorker,
@@ -233,7 +266,7 @@ test('view cropped: Undo of a Reset brings the whole crop stack back', async ({
   fixtureServer,
   getServiceWorker,
 }) => {
-  const { openerPage, capturePage } = await openDetailsFlow(
+  const { openerPage, capturePage } = await openViewCropFlow(
     extensionContext,
     fixtureServer,
     getServiceWorker,
@@ -284,7 +317,7 @@ test('view cropped: a drawn box survives, re-mapped into the new frame', async (
   fixtureServer,
   getServiceWorker,
 }) => {
-  const { openerPage, capturePage } = await openDetailsFlow(
+  const { openerPage, capturePage } = await openViewCropFlow(
     extensionContext,
     fixtureServer,
     getServiceWorker,
@@ -297,6 +330,7 @@ test('view cropped: a drawn box survives, re-mapped into the new frame', async (
   await capturePage.locator('#tool-crop').click();
   await dragRect(capturePage, { xPct: 0.25, yPct: 0.25 }, { xPct: 0.75, yPct: 0.75 });
   await clickMoreMenuItem(capturePage, '#view-cropped');
+  await waitForImageSwap(capturePage);
 
   expect(await readEditKinds(capturePage)).toEqual(['rect']);
   const box = await readLastBounds(capturePage, 'rect');
@@ -316,7 +350,7 @@ test('view cropped: an edit entirely outside the crop is dropped, and Undo bring
   fixtureServer,
   getServiceWorker,
 }) => {
-  const { openerPage, capturePage } = await openDetailsFlow(
+  const { openerPage, capturePage } = await openViewCropFlow(
     extensionContext,
     fixtureServer,
     getServiceWorker,
@@ -337,6 +371,7 @@ test('view cropped: an edit entirely outside the crop is dropped, and Undo bring
   });
 
   await clickMoreMenuItem(capturePage, '#view-cropped');
+  await waitForImageSwap(capturePage);
 
   // Dropped, not just clipped: an invisible edit would still offer
   // itself to Shrink, and with the crop consumed there'd be nothing
@@ -359,7 +394,7 @@ test('more menu: opens, and closes on an item, Escape, or a click elsewhere', as
   fixtureServer,
   getServiceWorker,
 }) => {
-  const { openerPage, capturePage } = await openDetailsFlow(
+  const { openerPage, capturePage } = await openViewCropFlow(
     extensionContext,
     fixtureServer,
     getServiceWorker,
@@ -405,7 +440,7 @@ test('more menu: slides up rather than running off the bottom of the window', as
   fixtureServer,
   getServiceWorker,
 }) => {
-  const { openerPage, capturePage } = await openDetailsFlow(
+  const { openerPage, capturePage } = await openViewCropFlow(
     extensionContext,
     fixtureServer,
     getServiceWorker,
