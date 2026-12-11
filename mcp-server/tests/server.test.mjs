@@ -1,6 +1,6 @@
 // End-to-end tests for the MCP server. Uses InMemoryTransport so a Client
 // and Server talk to each other inside the same Node process — no stdio,
-// no spawning a binary.
+// no spawning a binary. The exceptions are the tests of how the binary exits.
 
 import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
@@ -12,6 +12,7 @@ import os from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { spawn } from 'node:child_process';
+import { setTimeout as sleepUnref } from 'node:timers/promises';
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -1337,6 +1338,160 @@ test('a stop request is noticed even if fs.watch misses it', async (t) => {
     assert.equal(readStatus(ctx.dir), null);
   } finally {
     await ctx.cleanup();
+  }
+});
+
+test('a capture is noticed even if fs.watch misses it', async (t) => {
+  t.mock.method(fs, 'watch', () =>
+    Object.assign(new EventEmitter(), { close() {}, unref() {} }));
+  const ctx = await setup({ records: [record()] });
+  try {
+    const notes = [];
+    ctx.client.setNotificationHandler(ResourceUpdatedNotificationSchema, (n) => notes.push(n));
+    await ctx.client.subscribeResource({ uri: STREAM_URI });
+
+    // The timer notices this one, well before the timeout.
+    const started = Date.now();
+    const call = ctx.client.callTool({ name: 'watch', arguments: { timeout_ms: 5_000 } });
+    await sleep(50);
+    appendRecord(ctx.dir, record({ timestamp: '2026-04-08T21:00:00.000Z' }));
+    assert.deepEqual(
+      watchRecords(await call).map((r) => r.timestamp), ['2026-04-08T21:00:00.000Z']);
+    assert.ok(Date.now() - started < 3_000);
+
+    // One capture is one notification, however often the timer looks.
+    await sleep(1_200);
+    assert.equal(notes.length, 1);
+
+    // The last read catches this one. With the subscription gone, the timer
+    // starts again with the call, which ends before the first check.
+    await ctx.client.unsubscribeResource({ uri: STREAM_URI });
+    const short = ctx.client.callTool({ name: 'watch', arguments: { timeout_ms: 100 } });
+    await sleep(20);
+    appendRecord(ctx.dir, record({ timestamp: '2026-04-08T22:00:00.000Z' }));
+    assert.deepEqual(
+      watchRecords(await short).map((r) => r.timestamp), ['2026-04-08T22:00:00.000Z']);
+  } finally {
+    await ctx.cleanup();
+  }
+});
+
+test('an fs.watch error leaves the watch running', async (t) => {
+  // Windows reports an error like this when the capture directory is deleted.
+  const watchers = [];
+  t.mock.method(fs, 'watch', () => {
+    const w = Object.assign(new EventEmitter(), { close() {}, unref() {} });
+    watchers.push(w);
+    return w;
+  });
+  const ctx = await setup({ records: [record()] });
+  try {
+    const started = Date.now();
+    const call = ctx.client.callTool({ name: 'watch', arguments: { timeout_ms: 5_000 } });
+    await sleep(50);
+    assert.ok(watchers.length >= 3, 'log file, log directory and session watchers');
+    for (const w of watchers) w.emit('error', new Error('EPERM'));
+    appendRecord(ctx.dir, record({ timestamp: '2026-04-08T21:00:00.000Z' }));
+    assert.deepEqual(
+      watchRecords(await call).map((r) => r.timestamp), ['2026-04-08T21:00:00.000Z']);
+    assert.ok(Date.now() - started < 3_000, 'the timer noticed it, not the timeout');
+  } finally {
+    await ctx.cleanup();
+  }
+});
+
+test('a failed read of log.json is retried, and is not fatal at the timeout', async (t) => {
+  const ctx = await setup({ records: [record()] });
+  const realRead = fs.readFileSync;
+  let failures = 0;
+  t.mock.method(fs, 'readFileSync', (file, ...rest) => {
+    if (failures > 0 && String(file).endsWith('log.json')) {
+      failures -= 1;
+      throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+    }
+    return realRead(file, ...rest);
+  });
+  try {
+    const started = Date.now();
+    const call = ctx.client.callTool({ name: 'watch', arguments: { timeout_ms: 5_000 } });
+    await sleep(50);
+    failures = 1;
+    appendRecord(ctx.dir, record({ timestamp: '2026-04-08T21:00:00.000Z' }));
+    assert.deepEqual(
+      watchRecords(await call).map((r) => r.timestamp), ['2026-04-08T21:00:00.000Z']);
+    assert.ok(Date.now() - started < 3_000, 'the timer retried, before the timeout');
+
+    const empty = ctx.client.callTool({ name: 'watch', arguments: { timeout_ms: 100 } });
+    await sleep(20);
+    failures = Infinity;
+    assert.deepEqual(watchRecords(await empty), []);
+  } finally {
+    failures = 0;
+    await ctx.cleanup();
+  }
+});
+
+for (const watching of ['a subscription', 'a watch call']) {
+  test(`the server exits when its client closes stdin during ${watching}`, async () => {
+    const dir = tmpdir();
+    writeLog(dir, [record()]);
+    const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
+    const child = spawn(process.execPath, [cli, '--directory', dir],
+      { stdio: ['pipe', 'pipe', 'inherit'] });
+    let out = '';
+    child.stdout.on('data', (d) => { out += d; });
+    // `close` follows the end of the child's output, unlike `exit`.
+    const exited = new Promise((r) => child.on('close', r));
+    const send = (msg) => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n');
+    try {
+      send({ id: 1, method: 'initialize', params: {
+        protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '0' },
+      } });
+      send({ method: 'notifications/initialized' });
+      send(watching === 'a subscription'
+        ? { id: 2, method: 'resources/subscribe', params: { uri: STREAM_URI } }
+        : { id: 2, method: 'tools/call', params: { name: 'watch', arguments: { timeout_ms: 60_000 } } });
+      for (let i = 0; i < 100 && readStatus(dir) === null; i++) await sleep(50);
+      assert.notEqual(readStatus(dir), null, 'the watch is published');
+
+      // A request sent just before the disconnect still gets its reply.
+      send({ id: 3, method: 'tools/call', params: { name: 'get_latest', arguments: {} } });
+      child.stdin.end();
+      const giveUp = sleepUnref(5_000, 'still running', { ref: false });
+      const code = await Promise.race([exited, giveUp]);
+      assert.equal(code, 0);
+      assert.equal(readStatus(dir), null);
+      assert.ok(out.split('\n').some((l) => l && JSON.parse(l).id === 3));
+    } finally {
+      child.kill('SIGKILL');
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+}
+
+test('the server cleans up when its client is gone before a reply', async () => {
+  const dir = tmpdir();
+  writeLog(dir, [record()]);
+  const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
+  const child = spawn(process.execPath, [cli, '--directory', dir],
+    { stdio: ['pipe', 'pipe', 'inherit'] });
+  const exited = new Promise((r) => child.on('exit', r));
+  const send = (msg) => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n');
+  try {
+    send({ id: 1, method: 'resources/subscribe', params: { uri: STREAM_URI } });
+    for (let i = 0; i < 100 && readStatus(dir) === null; i++) await sleep(50);
+    assert.notEqual(readStatus(dir), null, 'the watch is published');
+
+    // Only stdout closes, so the failed reply is what ends the server.
+    child.stdout.destroy();
+    await sleep(50);
+    send({ id: 2, method: 'tools/call', params: { name: 'get_latest', arguments: {} } });
+    const giveUp = sleepUnref(5_000, 'still running', { ref: false });
+    assert.equal(await Promise.race([exited, giveUp]), 0);
+    assert.equal(readStatus(dir), null);
+  } finally {
+    child.kill('SIGKILL');
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 

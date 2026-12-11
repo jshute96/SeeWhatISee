@@ -156,9 +156,9 @@ next one if none are pending.
 
 ##### `watch` timeout — how long can it block?
 
-- **Server side:** we don't need a small cap. The watcher just sits on
-  an `fs.watch` event and a `setTimeout`; an hours-long block costs
-  nothing locally.
+- **Server side:** we don't need a small cap. The watcher waits for an
+  `fs.watch` event or a `setTimeout`, and checks the log file twice a
+  second, so an hours-long block costs almost nothing locally.
 - **Client side is the real limit.** Each MCP client picks its own
   per-request timeout — typically 30–60 s. The server can advertise a
   long timeout, but if the client times the RPC out, the call dies
@@ -233,6 +233,10 @@ The push-notification equivalent of `--watch --loop`.
     go quiet. Without it, a single capture fired multiple notifications.
 - Client reads the resource to fetch records (see the read shapes
   below) after each notification.
+- `fs.watch` can miss a change, so while anything is watching, the
+  server also checks every `LOG_POLL_MS` whether `log.json` has
+  changed. The `watch` tool uses the same watcher, and reads the log
+  once more when it times out.
 - On unsubscribe (or client disconnect), the watcher tears down.
 
 **The notification is a doorbell, not the data.** `resources/updated`
@@ -473,13 +477,22 @@ What the client sees, since MCP has no exit codes:
 
 - **Single bundled file.** `esbuild` or `tsup` produces one
   `dist/server.js`; no transitive `node_modules` at the user's end.
-- **`fs.watch` for the watcher.** Stdlib, no extra dependency, fine
-  for watching one file.
+- **`fs.watch` for the watcher, with a timer as backup.** Stdlib, no
+  extra dependency, fine for watching one file.
+  - The timer covers changes `fs.watch` doesn't report.
+  - It also retries when the log couldn't be read, which can happen on
+    Windows while another process has the file open.
+  - It takes over after an `fs.watch` error. Windows reports one when
+    the capture directory is deleted.
+  - Deleting the directory also deletes the watch record, so a published
+    watch ends then, reported as `"replaced"`.
 - **No server-side processing (markdown extraction, OCR, etc.).** The
   server's job is to expose captures; transformation lives client-side
   (or in the extension).
-- **Subscription cleanup on client crash.** Track per-client subscribe
-  state; on stdio EOF tear everything down. Worth a unit test.
+- **The server exits when the client closes its stdin.** `cli.ts`
+  handles this, since the SDK doesn't. Closing the server also ends its
+  watch and removes the watch record, so the Capture page stops showing
+  it.
 
 ## Possible future features
 

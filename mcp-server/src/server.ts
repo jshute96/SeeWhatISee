@@ -75,6 +75,9 @@ const STOP_POLL_MS = 100;
 // and the browser's download can touch the dir multiple times. Coalesce a burst
 // into one listener notification once writes go quiet.
 const WATCH_DEBOUNCE_MS = 100;
+// How often a running watch checks `log.json` itself, since `fs.watch` can miss
+// a change. Same interval as SeeWhatISee.py's `--watch`.
+const LOG_POLL_MS = 500;
 // Canonical ISO-8601 UTC timestamp the extension writes (`toISOString()`). The
 // stream cursor must match this so the lexical `>` compare stays chronological.
 const ISO_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
@@ -489,7 +492,9 @@ function inlineArg(args: Record<string, unknown>): boolean | undefined {
 // Watcher — single shared fs.watch over log.json (and its parent dir, so we
 // pick up the "file created" event when log.json doesn't exist yet). The
 // `LogWatcher` is reference-counted: it starts on the first listener and
-// stops when the last one leaves.
+// stops when the last one leaves. `fs.watch` can miss a change, or stop
+// reporting (when the directory is deleted, say), so a timer also checks
+// whether log.json has changed.
 // ---------------------------------------------------------------------------
 
 type ChangeListener = () => void;
@@ -499,6 +504,9 @@ class LogWatcher {
   private dirWatcher: fs.FSWatcher | null = null;
   private listeners = new Set<ChangeListener>();
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  private pollTimer: ReturnType<typeof setInterval> | null = null;
+  /** log.json's state when the listeners last handled a change. */
+  private lastSeen = '';
 
   constructor(private readonly sourceDir: string) {}
 
@@ -519,6 +527,10 @@ class LogWatcher {
       // If we can't create it, the dir watch will fail too; let it surface.
     }
     const logPath = path.join(this.sourceDir, LOG_FILE);
+    this.lastSeen = this.logState();
+    this.pollTimer = setInterval(() => {
+      if (this.logState() !== this.lastSeen && !this.debounceTimer) this.notify();
+    }, LOG_POLL_MS);
     // Parent dir watch catches "log.json created" events when the file
     // didn't exist when we started watching.
     try {
@@ -530,8 +542,14 @@ class LogWatcher {
           this.notify();
         }
       });
+      // Windows reports an error when the directory is deleted. Without a
+      // listener, that would end the process.
+      this.dirWatcher.on('error', () => {
+        this.dirWatcher?.close();
+        this.dirWatcher = null;
+      });
     } catch {
-      // ignore — fall back to file-only watch
+      // ignore — fall back to the file watch and the timer
     }
     this.attachFileWatcher(logPath);
   }
@@ -540,8 +558,22 @@ class LogWatcher {
     if (this.fileWatcher) return;
     try {
       this.fileWatcher = fs.watch(logPath, () => this.notify());
+      this.fileWatcher.on('error', () => {
+        this.fileWatcher?.close();
+        this.fileWatcher = null;
+      });
     } catch {
       // log.json doesn't exist yet; dir watcher handles creation.
+    }
+  }
+
+  /** A string that changes when log.json is written, replaced or deleted. */
+  private logState(): string {
+    try {
+      const st = fs.statSync(path.join(this.sourceDir, LOG_FILE));
+      return `${st.mtimeMs}:${st.size}:${st.ino}`;
+    } catch {
+      return '';
     }
   }
 
@@ -557,17 +589,27 @@ class LogWatcher {
   }
 
   private fanOut(): void {
+    const state = this.logState();
+    let failed = false;
     // Snapshot: a listener might unsubscribe inside its own callback.
     for (const cb of [...this.listeners]) {
       try {
         cb();
       } catch {
-        // swallow — one listener's bug shouldn't break the rest
+        // One listener's failure shouldn't break the rest.
+        failed = true;
       }
     }
+    // After a failure, such as log.json being locked on Windows, the timer
+    // sees the change again and retries.
+    if (!failed) this.lastSeen = state;
   }
 
   private stop(): void {
+    if (this.pollTimer) {
+      clearInterval(this.pollTimer);
+      this.pollTimer = null;
+    }
     if (this.debounceTimer) {
       clearTimeout(this.debounceTimer);
       this.debounceTimer = null;
@@ -916,7 +958,16 @@ export function createServer(opts: ServerOpts): Server {
         if (fresh.length === 0) return;
         finish(fresh);
       };
-      const timer = setTimeout(() => finish([]), timeoutMs);
+      const timer = setTimeout(() => {
+        // Read once more, for a capture that landed too late to be noticed.
+        try {
+          onChange();
+        } catch {
+          // The log can't be read right now. A later call picks up from the
+          // same cursor.
+        }
+        finish([]);
+      }, timeoutMs);
       // A stop ends the wait as surely as a capture does — the session is
       // over, and blocking out the rest of the timeout would leave the client
       // waiting on a watch that no longer exists.

@@ -178,11 +178,11 @@ Own `package.json` (pnpm workspace), bundled to a single
 | `mcp-server/tsconfig.json` | TypeScript config for the server (ES2022, strict, output to `dist/`) |
 | `mcp-server/bundle.mjs` | esbuild step that bundles `src/cli.ts` + deps into `dist/seewhatisee-mcp.js` with a node shebang |
 | `mcp-server/build-prompts.mjs` | Reads `../skills/mcp/*/SKILL.md` (frontmatter + body), emits `src/prompts.generated.ts` for tsc / bundle to consume |
-| `mcp-server/src/server.ts` | Server factory, source-dir resolution, log.json reader, fs.watch reference-counter; tools + `file://` file resources + prompt handlers |
+| `mcp-server/src/server.ts` | Server factory, source-dir resolution, log.json reader and shared change watcher; tools + `file://` file resources + prompt handlers |
 | `mcp-server/src/watch-session.ts` | The server's half of the watch protocol — publishes its watch session, answers stop requests, steps aside when displaced |
-| `mcp-server/src/cli.ts` | Bin entrypoint — argv parsing (`--directory`, `--no-lockfiles`, `--help`), source-dir resolution, stdio transport, `server.connect` |
+| `mcp-server/src/cli.ts` | Bin entrypoint — argv parsing (`--directory`, `--no-lockfiles`, `--help`), source-dir resolution, stdio transport, exit on client disconnect |
 | `mcp-server/tests/resolve.test.mjs` | Unit tests for `resolveSourceDir` — explicit override, cwd vs home precedence, default fallback, config-file parsing |
-| `mcp-server/tests/server.test.mjs` | End-to-end tests via `InMemoryTransport` covering every tool, the subscribable resource, prompts list/get |
+| `mcp-server/tests/server.test.mjs` | End-to-end tests covering every tool, the subscribable resource, prompts and exit on disconnect; mostly via `InMemoryTransport` |
 
 ## Extension Source (`src/`)
 

@@ -28,9 +28,8 @@ Every `--watch` run takes part, streaming and single-shot alike.
 - `--no-lockfiles` is the opt-out, for running watchers in parallel
   on one directory. Such a run publishes nothing and can't be stopped
   this way.
-- Neither can the MCP server's `watch` — it holds its subscription
-  in-process, with no pid lock and nothing on disk (see
-  [mcp-server.md](mcp-server.md)).
+- The MCP server's `watch` and its stream subscription take part too,
+  but without `.watch.pid` (see [mcp-server.md](mcp-server.md)).
 
 ### `.watch-status.json`
 

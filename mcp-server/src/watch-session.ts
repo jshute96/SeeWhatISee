@@ -367,6 +367,13 @@ export class WatchSession {
         if (name === STOP_FILE || name === STATUS_FILE) this.checkForStop();
       });
       this.dirWatcher.unref?.();
+      // Windows reports an error when the directory is deleted. Without a
+      // listener, that would end the process.
+      this.dirWatcher.on('error', () => {
+        this.dirWatcher?.close();
+        this.dirWatcher = null;
+        this.checkForStop();
+      });
     } catch {
       // No directory watch: the lease timer still notices a stop or a
       // takeover, but later.

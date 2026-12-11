@@ -38,6 +38,28 @@ async function main(): Promise<void> {
   const server = createServer({ sourceDir, publishWatch });
   const transport = new StdioServerTransport();
   await server.connect(transport);
+
+  // The client disconnects by closing our stdin. The SDK doesn't act on that,
+  // and a running watch would keep the process alive and the watch showing on
+  // the Capture page.
+  let closing = false;
+  const shutDown = () => {
+    if (closing) return;
+    closing = true;
+    // `setImmediate` lets requests that were already read send their replies,
+    // unless they have to wait for something, as a `watch` usually does.
+    setImmediate(() => {
+      void server.close().finally(() => {
+        // Exit only once those replies have been written out.
+        process.stdout.write('', () => process.exit(0));
+      });
+    });
+  };
+  process.stdin.on('end', shutDown);
+  process.stdin.on('close', shutDown);
+  // Writing a reply to a client that has gone fails with EPIPE. Without a
+  // listener, that would end the process before it removed its watch record.
+  process.stdout.on('error', shutDown);
 }
 
 function printUsage(): void {
