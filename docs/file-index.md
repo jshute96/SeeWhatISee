@@ -24,7 +24,7 @@ One-line descriptions of every source file, grouped by directory.
 
 | File | Description |
 |------|-------------|
-| `.github/workflows/test.yml` | Runs the test suite on Linux, macOS and Windows for each push to `main` and pull request |
+| `.github/workflows/test.yml` | Runs the test suite on Linux, macOS and Windows for each push to `main` and pull request, or part of it by hand |
 
 ## Local Claude Config (`.claude/`)
 
@@ -296,6 +296,7 @@ Own `package.json` (pnpm workspace), bundled to a single
 | File | Description |
 |------|-------------|
 | `scripts/build.mjs` | Cleans `dist/`, copies vendor scripts + theme, classic-wraps codejar, then runs `tsc` |
+| `scripts/ci-selected-tests.mjs` | Runs the test files, names and repeats picked for a GitHub Actions run started by hand |
 | `scripts/_release-common.sh` | Sourced helpers for release scripts — preflight checks, notes composition, leftover source-archive cleanup |
 | `scripts/release-extension.sh` | Cuts a GitHub release for the Chrome extension (tag `extension-vX.Y.Z`); builds the zip and runs `gh release create` (draft by default) |
 | `scripts/release-mcp-server.sh` | Cuts an `@see-what-i-see/mcp-server` npm release (tag `mcp-server-vX.Y.Z`); drafts a matching GH release |

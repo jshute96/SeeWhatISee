@@ -1,8 +1,11 @@
 # Runs the same steps as `pnpm test` on Linux, macOS and Windows.
 #
-# Pushes to main and pull requests run it on all three. A manual run can
-# pick just one.
+# Pushes to main and pull requests run it on all three. A run started by
+# hand can pick one platform, and some of the tests or a command to run in
+# their place. See docs/testing.md#github-actions.
 name: Tests
+# Names what a run started by hand picked. Others get GitHub's own name.
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('{0}, {1} {2} {3} {4}', inputs.os, inputs.command || inputs.tests || format('suite {0}', inputs.suite), !inputs.command && inputs.grep || '', !inputs.command && inputs.repeat && format('x{0}', inputs.repeat) || '', github.ref_name != 'main' && format('({0})', github.ref_name) || '') || '' }}
 
 on:
   push:
@@ -15,6 +18,34 @@ on:
         type: choice
         options: [all, ubuntu-latest, macos-latest, windows-latest]
         default: all
+      suite:
+        description: Suite to run
+        type: choice
+        options: [all, unit, mcp-server, e2e]
+        default: all
+      tests:
+        description: Only these test files, in place of a suite (add :<line> for one test)
+        type: string
+      grep:
+        description: Only tests whose names match this regular expression
+        type: string
+      repeat:
+        description: How many times to run each test
+        type: string
+      command:
+        description: A bash command to run after the build, in place of any tests
+        type: string
+
+env:
+  # The `github` reporter lists failed and retried tests on the run's page.
+  PLAYWRIGHT_FLAGS: --reporter=list,github
+
+  # Records what a failed test does when it is retried.
+  PW_TRACE: on-first-retry
+
+  # A run that picked some of the tests, or a command. It skips the checks
+  # and suites of a full run.
+  SELECTIVE: ${{ (inputs.tests || inputs.grep || inputs.repeat || inputs.command) && 'true' || 'false' }}
 
 permissions:
   contents: read
@@ -47,21 +78,55 @@ jobs:
       # Each check runs even if an earlier one failed, so that one run
       # shows everything broken on a platform.
       - name: Generated skill files
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && env.SELECTIVE == 'false' }}
         run: pnpm run test:skills
       - name: Type-check the tests
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && env.SELECTIVE == 'false' }}
         run: pnpm run typecheck:tests
       - name: Unit tests
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && env.SELECTIVE == 'false' && contains(fromJSON('["all","unit"]'), inputs.suite || 'all') }}
         run: pnpm run test:unit
       - name: MCP server tests
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && env.SELECTIVE == 'false' && contains(fromJSON('["all","mcp-server"]'), inputs.suite || 'all') }}
         run: pnpm run test:mcp-server
       - name: Install Chromium
         id: chromium
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm exec playwright install --with-deps chromium
       - name: Browser and script tests
-        if: ${{ !cancelled() && steps.chromium.outcome == 'success' }}
-        run: pnpm run test:e2e
+        if: ${{ !cancelled() && steps.chromium.outcome == 'success' && env.SELECTIVE == 'false' && contains(fromJSON('["all","e2e"]'), inputs.suite || 'all') }}
+        shell: bash
+        run: pnpm run test:e2e $PLAYWRIGHT_FLAGS
+
+      - name: Build for selected tests or a command
+        id: build
+        if: ${{ !cancelled() && steps.chromium.outcome == 'success' && env.SELECTIVE == 'true' }}
+        run: pnpm run build && pnpm run build:mcp-server
+
+      # The inputs go through the environment, so the shell doesn't read them
+      # as part of the script.
+      - name: Selected tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.command && (inputs.tests || inputs.grep || inputs.repeat) }}
+        env:
+          SUITE: ${{ inputs.suite }}
+          TESTS: ${{ inputs.tests }}
+          GREP: ${{ inputs.grep }}
+          REPEAT: ${{ inputs.repeat }}
+        run: node scripts/ci-selected-tests.mjs
+
+      - name: Command
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.command }}
+        shell: bash
+        env:
+          COMMAND: ${{ inputs.command }}
+        run: bash -eo pipefail -c "$COMMAND"
+
+      # Errors of failed tests and traces of retried ones. `always()` uploads
+      # them even when the job ran out of time, which counts as cancelled.
+      - uses: actions/upload-artifact@v7
+        if: ${{ always() }}
+        with:
+          name: test-results-${{ matrix.os }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7

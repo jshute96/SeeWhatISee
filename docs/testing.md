@@ -169,9 +169,13 @@ Chrome truncates the coordinates the DevTools protocol hands it, so
 Linux, macOS and Windows.
 
 - Pushes to `main` and pull requests run it on all three platforms.
-- To start a run manually, use the repo's *Actions* tab or
-  `gh workflow run test.yml`. Add `-f os=windows-latest` (or another)
-  to run just one platform.
+- To start a run by hand, use the repo's *Actions* tab or
+  `gh workflow run test.yml`. It can run just part of the tests (see
+  below).
+- The run's page lists the tests that failed or needed a retry.
+- The run's `test-results-<os>` artifact has a trace of each retry, which
+  shows the pages step by step. Open one with
+  `pnpm exec playwright show-trace <file>`.
 - The steps after the install all run even if an earlier one fails, so
   one run shows everything broken on a platform.
 - `tests/unit/skill-wrappers.test.mjs` runs the skill wrappers the way
@@ -181,6 +185,69 @@ Linux, macOS and Windows.
   `tests/fixtures/run-script.ts`, since Windows can't run a `.py` or
   `.sh` file directly. Tests that need Unix signals or file permissions
   are skipped there.
+
+### Running part of the tests
+
+To debug a failure on one platform, pick what to run there. A run that
+uses `tests`, `grep`, `repeat` or `command` skips the checks and the rest
+of the suites.
+
+```sh
+# One platform, or one suite (unit, mcp-server or e2e).
+gh workflow run test.yml -f os=windows-latest -f suite=unit
+
+# Some files or directories, of any suite. Add a line number for one test.
+gh workflow run test.yml -f os=macos-latest -f tests='tests/e2e/ask.spec.ts tests/e2e/capture-zoom.spec.ts:<line>'
+
+# Every test in a suite whose name matches a regular expression.
+gh workflow run test.yml -f os=macos-latest -f suite=e2e -f grep='undo|redo'
+
+# A flaky test, 20 times.
+gh workflow run test.yml -f os=macos-latest -f tests=tests/e2e/history-page.spec.ts -f grep='Reopen keeps' -f repeat=20
+
+# Any bash command, after the build.
+gh workflow run test.yml -f os=windows-latest -f command='python3 --version; ls dist'
+```
+
+- `tests` replaces `suite`. `grep` and `repeat` work with either one.
+  `command` replaces them all, and stops at the first part that fails.
+- A line number has to be the one the test's `test(` is on. Node can't
+  pick a unit or MCP server test by line, so use `grep` for that.
+- For browser and script tests, `grep` also matches file paths and the
+  names of `test.describe` groups.
+- The run fails if a file or the `grep` picks no test.
+- A run's log is public, with its `command` and the output. Don't put a
+  password or token in one.
+- Runs with `tests`, `grep` or `repeat` don't retry failed tests, so
+  `repeat` shows how often one fails. They save no traces.
+- `scripts/ci-selected-tests.mjs` runs the picked tests. It reads the
+  choices from environment variables, so it also works locally after a
+  build:
+  `TESTS=tests/e2e/capture-zoom.spec.ts REPEAT=3 node scripts/ci-selected-tests.mjs`.
+
+### Trying a fix on a branch
+
+GitHub runs only what has been pushed. With `--ref`, it takes the code
+and the workflow file from that branch, so a fix for another platform can
+be tried there before it goes to `main`:
+
+```sh
+git push -u origin fix-mac-tests
+gh workflow run test.yml --ref fix-mac-tests -f os=macos-latest -f tests=tests/e2e/capture-zoom.spec.ts
+gh run list --workflow test.yml --branch fix-mac-tests   # shows the run's ID
+gh run watch <id> --exit-status
+gh run view <id> --log-failed
+```
+
+Pushing a branch starts no run by itself. Opening a pull request for it
+starts a full one.
+
+### Failures that show up only on the Mac runner
+
+- Playwright uses half the cores, which is a single worker there. Every
+  spec file then shares one browser and one capture folder, so a file that
+  one test leaves behind can break a later one.
+- Add `--workers=1` to reproduce that locally.
 
 ## Practical devtools-console workflow
 

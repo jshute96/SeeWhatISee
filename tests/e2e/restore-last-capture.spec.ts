@@ -465,6 +465,7 @@ test('restore-last-capture: a View-cropped image comes back cropped, and Reset u
   // a second time comes back at full size instead of re-deriving the
   // old rectangle.
   await restored.close();
+  await expect.poll(() => readLastCaptureSlot(swAfter)).not.toBeNull();
   const restoredAgain = await restoreAndWaitForCapturePage(
     extensionContext,
     getServiceWorker,
@@ -478,5 +479,88 @@ test('restore-last-capture: a View-cropped image comes back cropped, and Reset u
   await expect(restoredAgain.locator('#undo')).toBeDisabled();
 
   await restoredAgain.close();
+  await openerPage.close();
+});
+
+test('restore-last-capture: a state push that overlaps the save loses nothing', async ({
+  extensionContext,
+  fixtureServer,
+  getServiceWorker,
+}) => {
+  // The page pushes its prompt to the service worker shortly after the
+  // last keystroke, so a quick Capture puts that push in the middle of
+  // the save. Here the push reads the session before the save updates
+  // it, and writes it back only after the save has removed it.
+  const { openerPage, capturePage } = await openDetailsFlow(
+    extensionContext,
+    fixtureServer,
+    getServiceWorker,
+  );
+  const sw = await getServiceWorker();
+  await sw.evaluate(() => {
+    const session = chrome.storage.session;
+    const isDetails = (key: string): boolean => key.startsWith('captureDetails_');
+    const originalSet = session.set.bind(session);
+    const originalRemove = session.remove.bind(session);
+    let release = (): void => {};
+    const removed = new Promise<void>((resolve) => { release = resolve; });
+    session.set = (async (items: Record<string, unknown>) => {
+      const value = Object.entries(items).find(([key]) => isDetails(key))?.[1];
+      const prompt = (value as { uiState?: { prompt?: string } } | undefined)?.uiState?.prompt;
+      const saved = (value as { logKey?: string } | undefined)?.logKey !== undefined;
+      if (prompt === 'late push' && !saved) {
+        session.set = originalSet;
+        // The time limit is for when the save waits for this push.
+        await Promise.race([removed, new Promise((r) => setTimeout(r, 1000))]);
+      }
+      await originalSet(items);
+    }) as typeof session.set;
+    session.remove = (async (keys: string | string[]) => {
+      await originalRemove(keys);
+      if ([keys].flat().some(isDetails)) {
+        session.remove = originalRemove;
+        release();
+      }
+    }) as typeof session.remove;
+    chrome.runtime.onMessage.addListener((msg: { ui?: { prompt?: string } }) => {
+      if (msg.ui?.prompt === 'late push') (self as { __sawLatePush?: true }).__sawLatePush = true;
+    });
+  });
+  // Send the extra push right behind the save's own request.
+  await capturePage.evaluate(() => {
+    const original = chrome.runtime.sendMessage.bind(chrome.runtime) as
+      (msg: { action?: string }) => Promise<unknown>;
+    (chrome.runtime as { sendMessage: unknown }).sendMessage = (msg: { action?: string }) => {
+      const reply = original(msg);
+      if (msg.action === 'saveDetails') {
+        void original({ action: 'pushUiState', ui: { prompt: 'late push' } } as { action: string })
+          .catch(() => {});
+      }
+      return reply;
+    };
+  });
+
+  await configureAndCapture(capturePage, {
+    saveScreenshot: true,
+    saveHtml: false,
+    prompt: 'saved prompt',
+  });
+
+  // The slot names the saved log record, which is how the History page
+  // finds the row to put Restore on, and nothing of the closed page is
+  // left in session storage.
+  await openerPage.waitForTimeout(1500);
+  const state = await sw.evaluate(async () => {
+    const all = await chrome.storage.session.get(null);
+    return {
+      logKey: (all.lastCapture as { logKey?: string } | undefined)?.logKey,
+      sessions: Object.keys(all).filter((key) => key.startsWith('captureDetails_')),
+      sawLatePush: (self as { __sawLatePush?: true }).__sawLatePush,
+    };
+  });
+  expect(state.sawLatePush).toBe(true);
+  expect(state.sessions).toEqual([]);
+  expect(state.logKey).toContain('saved prompt');
+
   await openerPage.close();
 });

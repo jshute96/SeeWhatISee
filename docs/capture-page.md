@@ -2267,6 +2267,17 @@ per-change push (acceptable per "not that important if easy").
 SW side: the `pushUiState` handler merges into `session.uiState`
 and responds once persisted, so the page's `await` is meaningful.
 
+Handlers that change a tab's session run one at a time, through
+`inSessionOrder`:
+
+- Each one loads the session, edits it and writes it all back, so two
+  running at once would lose one's changes.
+- A debounced push can easily land during a save, when the user types a
+  prompt and submits it right away. It waits for the save, then finds
+  the session gone and does nothing.
+- The tab-close listener waits its turn too, so it can't promote a
+  session that is still being changed.
+
 ### Restore (menu click)
 
 - Menu entry **Restore last capture** lives under the More

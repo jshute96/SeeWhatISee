@@ -1454,6 +1454,30 @@ async function saveDetailsSession(tabId: number, session: DetailsSession): Promi
   await chrome.storage.session.set({ [detailsStorageKey(tabId)]: session });
 }
 
+/** The last piece of work queued on each tab's session. */
+const sessionWork = new Map<number, Promise<unknown>>();
+
+/**
+ * Run `fn` once all earlier work on this tab's session has finished.
+ *
+ * Every handler that changes a session loads it, edits it and writes
+ * the whole thing back, so two running at once lose one's changes. The
+ * page pushes its UI state on a timer, which could land in the middle
+ * of a save: the push then wrote back a copy without the save's
+ * `logKey` and filename locks, or brought back a session the save had
+ * just removed.
+ *
+ * `fn` must not wait for other work queued on the same tab.
+ */
+function inSessionOrder(tabId: number, fn: () => Promise<void>): Promise<void> {
+  const next = (sessionWork.get(tabId) ?? Promise.resolve()).then(fn);
+  const settled = next.catch(() => undefined).then(() => {
+    if (sessionWork.get(tabId) === settled) sessionWork.delete(tabId);
+  });
+  sessionWork.set(tabId, settled);
+  return next;
+}
+
 /**
  * Close the Capture page tab. Used by the saveDetails happy path
  * and the standalone closeCapturePage handler.
@@ -1516,16 +1540,9 @@ async function closeCapturePageTab(
  *      as fresh as the committed one.
  *   6. Return the on-disk path.
  *
- * Concurrency caveat: the read-modify-write on `session.downloads`
- * is *not* atomic across artifacts. Two concurrent calls for
- * *different* artifacts (e.g. screenshot + html completing close
- * together) each re-read session independently, and the later
- * writer can clobber the earlier one's just-committed entry. In
- * practice the user latency between clicking Copy and clicking
- * Capture (or drawing highlights) is orders of magnitude larger
- * than download completion, so this window doesn't occur — but if
- * the helper is ever used from a path that issues truly concurrent
- * multi-artifact downloads, add a mutex here.
+ * Concurrency: the read-modify-write on `session.downloads` is not
+ * atomic, so callers run inside `inSessionOrder`. Otherwise two
+ * downloads finishing close together could lose one's cache entry.
  */
 async function ensureArtifactDownloaded<T extends { downloadId: number; path: string }>(
   tabId: number,
@@ -2104,7 +2121,7 @@ export function installDetailsMessageHandlers(): void {
     if (tabId === undefined) return false;
 
     if (msg.action === 'getDetailsData') {
-      void (async () => {
+      void inSessionOrder(tabId, async () => {
         // Page on first load shouldn't error if the SW lost its
         // session — let it render a blank state instead. Hence the
         // non-throwing `loadDetailsSession`, unlike the
@@ -2240,7 +2257,7 @@ export function installDetailsMessageHandlers(): void {
           // builds a session with this field set.
           restoreUiState: session.uiState,
         });
-      })().catch((err) => {
+      }).catch((err) => {
         // Unlike the sibling handlers (which surface a structured
         // `{ error }` the page renders inline), this fetch just needs
         // *a* reply: an unanswered sendResponse leaves the page hung on
@@ -2258,7 +2275,7 @@ export function installDetailsMessageHandlers(): void {
     }
 
     if (msg.action === 'ensureDownloaded') {
-      void (async () => {
+      void inSessionOrder(tabId, async () => {
         try {
           let path: string;
           if (msg.kind === 'screenshot') {
@@ -2280,12 +2297,12 @@ export function installDetailsMessageHandlers(): void {
         } catch (err) {
           sendResponse({ error: err instanceof Error ? err.message : String(err) });
         }
-      })();
+      });
       return true;
     }
 
     if (msg.action === 'updateArtifact') {
-      void (async () => {
+      void inSessionOrder(tabId, async () => {
         try {
           const session = await requireDetailsSession(tabId);
           // Compress the edit-save, and refuse it up-front if it's
@@ -2327,7 +2344,7 @@ export function installDetailsMessageHandlers(): void {
         } catch (err) {
           sendResponse({ error: err instanceof Error ? err.message : String(err) });
         }
-      })();
+      });
       return true;
     }
 
@@ -2342,13 +2359,13 @@ export function installDetailsMessageHandlers(): void {
       // `closeAfter` — the user needs the preview as a recovery
       // surface and should be able to read the error before
       // dismissing.
-      void (async () => {
+      void inSessionOrder(tabId, async () => {
         try {
           // Pre-flight session read just to confirm the page has
           // something to save against and to capture the openerTabId
           // for the close path. The post-save `saved.<x>` writes
-          // re-load the session so they pick up any in-flight
-          // mutations the ensure*Downloaded helpers may have made.
+          // re-load the session so they pick up the changes
+          // the ensure*Downloaded helpers write to it.
           const session = await requireDetailsSession(tabId);
           // Each artifact runs through the same `ensure…Downloaded`
           // helper as the Copy buttons. Files the user already
@@ -2402,8 +2419,7 @@ export function installDetailsMessageHandlers(): void {
           // revision the file was written under, so the next save
           // can tell whether to reuse the same on-disk file
           // (revision unchanged → same bumpIndex) or bump
-          // `bumpIndex + 1` (revision diverged). Re-load to fold in
-          // any mid-save edits via the dialog. The bumpIndex
+          // `bumpIndex + 1` (revision diverged). The bumpIndex
           // carried forward is whatever produced the *current*
           // capture.<x>Filename — either the previous save's index
           // (when nothing changed since the last save) or that +1
@@ -2488,12 +2504,12 @@ export function installDetailsMessageHandlers(): void {
           // session either — the user might fix the offending
           // artifact and try again.
         }
-      })();
+      });
       return true;
     }
 
     if (msg.action === 'initializeUploadSession') {
-      void (async () => {
+      void inSessionOrder(tabId, async () => {
         try {
           const { dataUrl, filename, mimeType } = msg;
           const now = new Date();
@@ -2587,12 +2603,12 @@ export function installDetailsMessageHandlers(): void {
           msgText = msgText.replace(/\.?\s*Values were not stored\.?\s*$/, '');
           sendResponse({ error: msgText });
         }
-      })();
+      });
       return true;
     }
 
     if (msg.action === 'pushUiState') {
-      void (async () => {
+      void inSessionOrder(tabId, async () => {
         // Merge the page's UI state into the per-tab session so any
         // later close path can promote the latest values to
         // `lastCapture`. Missing session is a benign race (page
@@ -2610,10 +2626,10 @@ export function installDetailsMessageHandlers(): void {
         }
         // Always respond so the page can `await` this push and know
         // the SW finished before sending the follow-up message
-        // (`saveDetails` / `askAi`) — otherwise the two SW handlers
-        // race and the close path might promote pre-push state.
+        // (`saveDetails` / `askAi`). `askAi` doesn't go through
+        // `inSessionOrder`, so nothing else makes it wait.
         sendResponse({});
-      })();
+      });
       return true;
     }
 
@@ -2662,7 +2678,7 @@ export function installDetailsMessageHandlers(): void {
     }
 
     if (msg.action === 'closeCapturePage') {
-      void (async () => {
+      void inSessionOrder(tabId, async () => {
         const key = detailsStorageKey(tabId);
         // Promote the session to `lastCapture` for restore, then drop
         // the per-tab session storage — same lifecycle as the
@@ -2679,7 +2695,7 @@ export function installDetailsMessageHandlers(): void {
         // handler skips the session lookup the saveDetails path
         // does for it.
         await closeCapturePageTab(tabId, undefined, false);
-      })();
+      });
       return false;
     }
 
@@ -2693,9 +2709,9 @@ export function installDetailsMessageHandlers(): void {
   // promote + remove explicitly so they don't depend on this
   // listener — it's the safety net for manual-close cases.
   chrome.tabs.onRemoved.addListener((tabId) => {
-    void (async () => {
+    void inSessionOrder(tabId, async () => {
       await promoteSessionToLastCapture(tabId);
       await chrome.storage.session.remove(detailsStorageKey(tabId));
-    })();
+    });
   });
 }

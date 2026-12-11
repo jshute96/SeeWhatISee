@@ -96,6 +96,22 @@ test.beforeEach(async ({ getServiceWorker }) => {
   await resetCaptureState(await getServiceWorker());
 });
 
+/**
+ * History files written straight to disk. Chrome has no download record
+ * of them, so `resetCaptureState` can't find them, and one left behind
+ * shows up in a later spec file run by the same worker.
+ */
+const writtenHistoryFiles: string[] = [];
+
+function writeHistoryFile(file: string, records: object[]): void {
+  writeFileSync(file, records.map((r) => JSON.stringify(r) + '\n').join(''));
+  writtenHistoryFiles.push(file);
+}
+
+test.afterEach(() => {
+  for (const file of writtenHistoryFiles.splice(0)) rmSync(file, { force: true });
+});
+
 test('renders the log newest-first with per-column fallbacks', async ({
   extensionContext,
   extensionId,
@@ -1133,11 +1149,11 @@ test('Delete drops a record out of a history file, and the file once it is empty
   // them (one record per line). The older one holds a single record.
   const older = path.join(dir, 'history-20260101-000000-000.json');
   const newer = path.join(dir, 'history-20260102-000000-000.json');
-  writeFileSync(older, JSON.stringify(SEED[0]) + '\n');
+  writeHistoryFile(older, [SEED[0]]);
   // The newer file holds two records, so deleting one rewrites it —
   // twice, to check the download list keeps only the latest write.
   const extra = { ...SEED[1], timestamp: '2026-01-03T04:04:05.000Z', title: 'Beta again' };
-  writeFileSync(newer, JSON.stringify(SEED[1]) + '\n' + JSON.stringify(extra) + '\n');
+  writeHistoryFile(newer, [SEED[1], extra]);
 
   const historyPage = await extensionContext.newPage();
   await openHistory(historyPage, extensionId);
@@ -1312,8 +1328,7 @@ test('deleting the newest capture keeps the loaded history rows', async ({
   const sw = await getServiceWorker();
   const logPath = await seedCaptureLog(sw, [SEED[2]] as unknown as Record<string, unknown>[]);
   const dir = path.dirname(logPath);
-  writeFileSync(path.join(dir, 'history-20260101-000000-000.json'),
-    JSON.stringify(SEED[0]) + '\n' + JSON.stringify(SEED[1]) + '\n');
+  writeHistoryFile(path.join(dir, 'history-20260101-000000-000.json'), [SEED[0], SEED[1]]);
   await sw.evaluate((ts) => chrome.storage.session.set({
     lastCaptureFiles: { timestamp: ts, screenshot: 'screenshot-20260104-030405-000.png' },
   }), SEED[2].timestamp);
@@ -1417,7 +1432,7 @@ test('Delete and older captures still work when the directory cannot be listed',
   // Straight to disk, so Chrome has no record of it: the documented
   // blind spot of the fallback. It stays invisible throughout.
   const unknown = `history-20251231-000000-000.json`;
-  writeFileSync(path.join(dir, unknown), JSON.stringify(SEED[1]) + '\n');
+  writeHistoryFile(path.join(dir, unknown), [SEED[1]]);
   await sw.evaluate(DENY_LISTING, fileUrl(dir));
 
   const historyPage = await extensionContext.newPage();

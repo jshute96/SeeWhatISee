@@ -508,7 +508,7 @@ test('pan: arrow keys nudge the scroll by one image pixel while a pan drag is he
 
   await capturePage.mouse.up({ button: 'middle' });
 
-  // With no pan in flight, arrows are none of our business again.
+  // After the pan ends, an arrow key no longer moves the image.
   await capturePage.keyboard.press('ArrowRight');
   const afterRelease = await readPanPixelState(capturePage);
   expect(afterRelease.px).toBeCloseTo(back.px, 3);
@@ -547,26 +547,72 @@ test('pan: arrow keys nudge while a scrollbar drag is held', async ({
   // A zero-width (overlay) scrollbar would make the rest meaningless.
   expect(grip.gutter, 'vertical scrollbar gutter width').toBeGreaterThan(0);
 
+  // While the button is held, the browser can move the image to match
+  // the scrollbar thumb, up to a frame or so later. So each key press is
+  // measured inside the page, right after the zoom code has handled it.
+  await capturePage.evaluate(() => {
+    const box = document.querySelector('.image-box') as HTMLDivElement;
+    let before = { left: 0, top: 0 };
+    const read = (): typeof before => ({ left: box.scrollLeft, top: box.scrollTop });
+    const presses: unknown[] = [];
+    Object.assign(window, {
+      __presses: presses,
+      __noteScroll: () => { before = read(); },
+    });
+    // Added after the zoom code's own listener, so it runs after it.
+    window.addEventListener('keydown', (e) => {
+      presses.push({ before, after: read(), handled: e.defaultPrevented });
+    }, true);
+  });
+  /** Press a key, and return the scroll position just before and after it. */
+  const pressAndMeasure = async (key: string) => {
+    await capturePage.evaluate(async () => {
+      const w = window as unknown as { __noteScroll: () => void };
+      const box = document.querySelector('.image-box') as HTMLDivElement;
+      // Wait until the image has stayed still for half a second. A button
+      // held on the track scrolls again after a pause.
+      for (let still = 0, last = box.scrollTop; still < 30;) {
+        await new Promise(requestAnimationFrame);
+        still = box.scrollTop === last ? still + 1 : 0;
+        last = box.scrollTop;
+      }
+      w.__noteScroll();
+    });
+    await capturePage.keyboard.press(key);
+    return capturePage.evaluate(() => {
+      type Scroll = { left: number; top: number };
+      const w = window as unknown as {
+        __presses: { before: Scroll; after: Scroll; handled: boolean }[];
+      };
+      return w.__presses[w.__presses.length - 1];
+    });
+  };
+
+  // Both reads are from before the press, while the image is still.
+  const { stepY, py, px } = await readPanPixelState(capturePage);
+  const top = await capturePage.evaluate(
+    () => (document.querySelector('.image-box') as HTMLDivElement).scrollTop);
+  /** The image pixel at the top of the pane for a scroll offset. */
+  const pixelAt = (scrollTop: number): number => py + (scrollTop - top) / stepY;
+
   await capturePage.mouse.move(grip.x, grip.y);
   await capturePage.mouse.down();
-  // Read *after* the press: a mousedown on the track page-scrolls
-  // while one on the thumb doesn't, and the nudge is what's under
-  // test — not which part of the scrollbar the grip point landed on.
-  const start = await readPanPixelState(capturePage);
-  expect(Math.abs(start.py - Math.round(start.py))).toBeGreaterThan(0.1);
-
-  await capturePage.keyboard.press('ArrowUp');
-  const nudged = await readPanPixelState(capturePage);
-  expect(nudged.py).toBeCloseTo(Math.round(start.py) + 1, 3);
+  // A mousedown on the track page-scrolls while one on the thumb
+  // doesn't. `before` is read after that has finished, since the nudge is
+  // what's under test, not which part of the scrollbar was pressed.
+  const nudge = await pressAndMeasure('ArrowUp');
+  expect(nudge.handled).toBe(true);
+  expect(pixelAt(nudge.after.top)).toBeCloseTo(Math.round(pixelAt(nudge.before.top)) + 1, 1);
   // Vertical press, so the horizontal offset keeps its fraction.
-  expect(nudged.px).toBeCloseTo(start.px, 3);
+  expect(Math.abs(px - Math.round(px))).toBeGreaterThan(0.1);
+  expect(nudge.after.left).toBe(nudge.before.left);
 
   await capturePage.mouse.up();
 
-  // Released — arrows are the browser's business again.
-  await capturePage.keyboard.press('ArrowUp');
-  const afterRelease = await readPanPixelState(capturePage);
-  expect(afterRelease.py).toBeCloseTo(nudged.py, 3);
+  // After the release, an arrow key no longer moves the image.
+  const released = await pressAndMeasure('ArrowUp');
+  expect(released.handled).toBe(false);
+  expect(released.after).toEqual(released.before);
 
   await openerPage.close();
 });

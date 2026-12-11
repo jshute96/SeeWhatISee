@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { spawn } from 'node:child_process';
 
@@ -1445,7 +1445,7 @@ test('a real watch script takes the slot without signalling the server', async (
   // because the signal would land on a process the watch is only one part of.
   // A synthetic status file can't prove that — this runs the actual script.
   const ctx = await setup({ records: [record()] });
-  const script = path.resolve(process.cwd(), '../skills/SeeWhatISee.py');
+  const script = fileURLToPath(new URL('../../skills/SeeWhatISee.py', import.meta.url));
   let watcher;
   try {
     await ctx.client.subscribeResource({ uri: STREAM_URI });
