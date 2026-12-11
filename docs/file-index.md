@@ -24,7 +24,7 @@ One-line descriptions of every source file, grouped by directory.
 
 | File | Description |
 |------|-------------|
-| `.github/workflows/test.yml` | Runs the test suite: Linux on each push and pull request, macOS and Windows manually |
+| `.github/workflows/test.yml` | Runs the test suite on Linux, macOS and Windows for each push to `main` and pull request |
 
 ## Local Claude Config (`.claude/`)
 
@@ -277,6 +277,7 @@ Own `package.json` (pnpm workspace), bundled to a single
 | `src/capture-page/edit-dialog.ts` | Capture-page Edit dialogs — `initEditDialogs(ctx)` builds the per-kind catalog (HTML / selection HTML / text / markdown), wires Edit/Preview, Save, Cancel, Download; `anyModalDialogOpen()` for the page-wide Alt-shortcut suspend |
 | `src/capture-page/upload.ts` | Capture-page upload landing — `handleUploadFlow(ctx)`: wires the file picker, validates / decodes / sends `initializeUploadSession`, scrubs `?upload=true` from the URL, hands off to the caller for re-load |
 | `src/capture-page/menu-popover.ts` | `createMenuPopover(...)` — shared open / close / Escape / outside-click behaviour plus slide-up-to-fit placement (re-run on resize) for the Capture column's Zoom and More… popovers |
+| `src/capture-page/alt-keys.ts` | `altShortcutKey(e)` — the key of an Alt shortcut, including on a Mac where Option changes `e.key`; also `isMacPlatform` |
 | `src/capture-page/menu-keys.ts` | `createMenuKeyNav(...)` — arrow / Home / End / Enter navigation shared by the Zoom, More… and Ask menus, plus `isKeyboardClick` / `isTextEntry` |
 | `src/capture-page/undo-scope.ts` | `initUndoScope(ctx)` — routes `Ctrl+Z` / `Ctrl+Y` to the image edits or the prompt's text undo, by the half of the page the user last worked in |
 | `src/capture-page/watch-status.ts` | `initWatchStatus(ctx)` — the running-watch indicator with its Stop and Pause buttons, refreshed when the page comes back to the front |
@@ -370,7 +371,7 @@ Own `package.json` (pnpm workspace), bundled to a single
 | `tests/e2e/script-validation.spec.ts` | Tests for nonsense flag combinations (`--get-latest --after`, `--catch-up-one --loop`, unknown options) |
 | `tests/e2e/script-combined.spec.ts` | Tests for combined-action ordering (`--stop` → `--get-latest` → `--watch`) and lenient log-missing semantics when `--get-latest` is combined with `--watch` |
 | `tests/e2e/error-reporting.spec.ts` | E2E tests for `reportCaptureError` / `runWithErrorReporting` — spies on `chrome.tabs.create` to verify the Capture-failed page URL and friendly rewrites |
-| `tests/e2e/options-refresh.spec.ts` | E2E test for the Options-page hotkey-refresh hook — opening Options resyncs the toolbar tooltip when shortcut bindings have changed |
+| `tests/e2e/options-refresh.spec.ts` | E2E tests for Options-page hotkeys — resyncing the toolbar tooltip when shortcut bindings change, and showing `Cmd+Enter` on a Mac |
 | `tests/e2e/restore-last-capture.spec.ts` | E2E for "Restore last capture" — slot lifecycle, prompt restore, bump round-trip (reused filenames with no edits, `-N` suffix after edits), View-cropped image re-derived on restore then cleared by Reset |
 | `tests/e2e/ask.spec.ts` | E2E tests for the Ask AI flow — menu rendering, exclude patterns, empty-payload + text-size guards, inject runtime, Alt+A keyboard binding |
 | `tests/e2e/ask-pinned-tabs.spec.ts` | E2E tests for target-window pinning — pin lifecycle, dead/navigated/disabled-provider invalidation, plain-Ask reuse |
@@ -394,6 +395,7 @@ Own `package.json` (pnpm workspace), bundled to a single
 | File | Description |
 |------|-------------|
 | `tests/unit/markdown.test.mjs` | Pure unit tests for `src/markdown.ts` — run via `node --test` (no browser required) |
+| `tests/unit/alt-keys.test.mjs` | Unit tests for `altShortcutKey` — Alt shortcuts on a Mac and elsewhere, keyboard layouts, text fields |
 | `tests/unit/ask-glob.test.mjs` | Unit tests for the URL-glob matcher in `src/ask/index.ts` (`globMatch` / `matchesAny`) |
 | `tests/unit/ask-inject-error.test.mjs` | Unit tests for `friendlyInjectError` in `src/ask/index.ts` (policy block error propagation) |
 | `tests/unit/ask-settings.test.mjs` | Unit tests for the Ask provider settings normalizer + default-rotation helper |

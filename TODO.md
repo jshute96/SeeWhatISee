@@ -135,6 +135,11 @@ What it costs:
   history** — the extension now keeps a `history-files.json` index of
   its history files in the capture folder.
 
+* **Mac keyboard shortcuts** — `⌘+Enter` submits, and `⌘+click` on the
+  *Capture* and *Ask* buttons closes the tab. The README's `Alt`
+  shortcuts are `⌃+Option` on a Mac; `Option` alone also works outside
+  text fields.
+
 * **Saved HTML snapshots keep the page's doctype and say where they
   came from** — saved HTML files now start like a Chrome-saved page:
   the page's `<!DOCTYPE>` plus a `<!-- saved from url=... -->` line

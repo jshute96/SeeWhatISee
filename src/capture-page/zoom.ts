@@ -40,6 +40,7 @@
 // `ZoomContext`.
 import type { RectPct } from './drawing.js';
 import { createMenuPopover, type MenuPopover } from './menu-popover.js';
+import { altShortcutKey, isMacPlatform } from './alt-keys.js';
 import { isKeyboardClick } from './menu-keys.js';
 
 // Zoom is a continuous scale factor, not a rung on a ladder: `1`
@@ -1062,12 +1063,14 @@ export function initZoom(context: ZoomContext): void {
   document.addEventListener('keydown', (e) => {
     if (ctx.anyModalDialogOpen()) return;
     if (ctx.isStaleMode()) return;
-    if (!e.altKey || e.ctrlKey || e.metaKey) return;
+    // Control+Option is a Mac's other way to press an Alt shortcut.
+    if (e.metaKey || (e.ctrlKey && !isMacPlatform)) return;
+    const key = altShortcutKey(e);
     let dir: 1 | -1;
     // `_` covers Shift+- on layouts where that's what the OS reports;
     // `+` and `=` are the same physical key (with/without Shift).
-    if (e.key === '-' || e.key === '_') dir = -1;
-    else if (e.key === '+' || e.key === '=') dir = 1;
+    if (key === '-' || key === '_') dir = -1;
+    else if (key === '+' || key === '=') dir = 1;
     else return;
     e.preventDefault();
     cursorCenteredZoomBy(
@@ -1077,18 +1080,11 @@ export function initZoom(context: ZoomContext): void {
     );
   });
 
-  // macOS uses Cmd where Ctrl appears, and Option where Alt appears,
-  // in the tooltip text on every other platform. The wheel and key
-  // handlers accept the underlying `metaKey` / `altKey` already; only
-  // the user-facing label needs swapping.
-  // `navigator.platform` is technically deprecated but still the
-  // quickest reliable check in MV3 / Chromium and matches the rest
-  // of the web's UA-detection conventions.
-  const isMacPlatform =
-    /Mac|iP(hone|ad|od)/i.test(navigator.platform || '') ||
-    /Mac OS X/.test(navigator.userAgent);
+  // Name the Mac keys in the tooltips. Alt becomes Control+Option
+  // because Option alone types a character while the prompt has focus
+  // (see `alt-keys.ts`).
   if (isMacPlatform) {
-    // Swap "Ctrl" / "Alt" → "Cmd" / "Option" in every title on the
+    // Swap "Ctrl" / "Alt" → "Cmd" / "Control+Option" in every title on the
     // page that names one — currently the Zoom button and Undo.
     // Scanned rather than driven by a list of ids: the list this
     // replaced still named the Line / Arrow buttons long after their
@@ -1097,7 +1093,7 @@ export function initZoom(context: ZoomContext): void {
     // later (or a menu built later) doesn't pick it up — none do
     // today, and the alternative is watching every title on the page.
     const swapModifiers = (s: string): string =>
-      s.replace(/\bCtrl\b/g, 'Cmd').replace(/\bAlt\b/g, 'Option');
+      s.replace(/\bCtrl\b/g, 'Cmd').replace(/\bAlt\b/g, 'Control+Option');
     const titled = Array.from(
       document.querySelectorAll<HTMLElement>('[title]'),
     );

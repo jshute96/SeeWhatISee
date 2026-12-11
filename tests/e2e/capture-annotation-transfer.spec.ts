@@ -276,16 +276,16 @@ test('annotation transfer: Ctrl+Y re-applies an undone paste, undoably', async (
   // Redo returns to the state right after that second Undo's target
   // — the emptied stack the marker left behind, not the paste's
   // edits, which sit above it and redo one at a time.
-  await b.capturePage.keyboard.press('Control+y');
+  await b.capturePage.keyboard.press('ControlOrMeta+y');
   expect(await readEditKinds(b.capturePage)).toEqual([]);
-  await b.capturePage.keyboard.press('Control+y');
+  await b.capturePage.keyboard.press('ControlOrMeta+y');
   expect(await readEditKinds(b.capturePage)).toEqual(['rect']);
 
   // The re-done paste is undoable again, all the way back through the
   // marker to the target's own redaction — this is what fails if redo
   // restores the edits without the stack the marker indexes into.
-  await b.capturePage.keyboard.press('Control+z');
-  await b.capturePage.keyboard.press('Control+z');
+  await b.capturePage.keyboard.press('ControlOrMeta+z');
+  await b.capturePage.keyboard.press('ControlOrMeta+z');
   expect(await readEditKinds(b.capturePage)).toEqual(['redact']);
 
   await b.capturePage.close();

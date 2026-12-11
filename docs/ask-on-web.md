@@ -124,6 +124,8 @@ additional providers additive.
   different target.
 - Both no-op when their button is `disabled` (in-flight save / Ask).
 - The underlines on `C` / `A` mirror the hotkeys.
+- On a Mac these are read differently; see
+  [capture-page.md → Alt shortcuts on a Mac](capture-page.md#alt-shortcuts-on-a-mac).
 
 ### Click modifiers (Capture and Ask)
 
@@ -135,7 +137,8 @@ same modifier semantics:
 - **Shift-click** — keep the page open after the action. Useful
   when chaining a Capture into an Ask (or vice versa) without
   losing the staged preview.
-- **Ctrl-click** — close the page after the action. Mirrors Capture's
+- **Ctrl-click** (Cmd-click on a Mac, where ctrl-click is a
+  right-click) — close the page after the action. Mirrors Capture's
   default for the Ask side, so a "send and dismiss" gesture works
   the same way regardless of which button you hit. The Ask close
   path leaves focus on the destination provider tab (not the

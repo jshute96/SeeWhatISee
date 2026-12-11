@@ -401,7 +401,7 @@ test('details: ctrl-click capture closes the page (matches plain click default)'
 
   await Promise.all([
     capturePage.waitForEvent('close'),
-    capturePage.locator('#capture').click({ modifiers: ['Control'] }),
+    capturePage.locator('#capture').click({ modifiers: ['ControlOrMeta'] }),
   ]);
   expect(capturePage.isClosed()).toBe(true);
 
@@ -421,7 +421,7 @@ test('details: shift+ctrl chord on capture keeps the page open (shift wins)', as
     getServiceWorker,
   );
 
-  await capturePage.locator('#capture').click({ modifiers: ['Shift', 'Control'] });
+  await capturePage.locator('#capture').click({ modifiers: ['Shift', 'ControlOrMeta'] });
   await expect(capturePage.locator('#ask-status')).toHaveText('Saved.', {
     timeout: 10_000,
   });

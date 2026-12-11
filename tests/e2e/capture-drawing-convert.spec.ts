@@ -84,7 +84,7 @@ test('convert: enable rule and the row that shows the current kind', async ({
 
   // Losing the target collapses the row under the still-open menu —
   // Ctrl+Z from inside the menu undoes the box.
-  await capturePage.keyboard.press('Control+z');
+  await capturePage.keyboard.press('ControlOrMeta+z');
   await expect(item).toBeDisabled();
   await expect(row).toBeHidden();
   await expect(capturePage.locator('#more-menu')).toBeVisible();
@@ -130,7 +130,7 @@ test('convert: enable rule and the row that shows the current kind', async ({
   await expect(row).toBeVisible();
   await capturePage.keyboard.press('ArrowDown');
   await expect(capturePage.locator('#convert-to-rect')).toBeFocused();
-  await capturePage.keyboard.press('Control+z');
+  await capturePage.keyboard.press('ControlOrMeta+z');
   await expect(row).toBeHidden();
   await expect(capturePage.locator('#more')).toBeFocused();
 
@@ -286,7 +286,7 @@ test('convert: box → crop keeps the geometry, and Undo puts the kind back', as
   expect(await readEffectiveCrop(capturePage)).toBeNull();
 
   // Redo re-applies the conversion, so it can be undone again.
-  await capturePage.keyboard.press('Control+y');
+  await capturePage.keyboard.press('ControlOrMeta+y');
   expect(await readEditKinds(capturePage)).toEqual(['crop']);
   expect(await readEffectiveCrop(capturePage)).toEqual(drawn);
 

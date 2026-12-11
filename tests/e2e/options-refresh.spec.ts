@@ -320,3 +320,23 @@ test('a refreshHotkeys message from the Options page resyncs the tooltip', async
   await page.close();
   // afterEach restores the stub.
 });
+
+for (const [os, key] of [['mac', 'Cmd+Enter'], ['linux', 'Ctrl+Enter']]) {
+  test(`the Options page shows ${key} as the submit key on ${os}`, async ({
+    extensionContext,
+    extensionId,
+  }) => {
+    const page = await extensionContext.newPage();
+    await page.addInitScript((fakeOs) => {
+      Object.defineProperty(chrome.runtime, 'getPlatformInfo', {
+        configurable: true,
+        value: async () => ({ os: fakeOs }),
+      });
+    }, os);
+    await page.goto(`chrome-extension://${extensionId}/options.html`);
+    // The page stays hidden until it has rendered.
+    await expect(page.locator('#send-hotkey-cell')).toBeVisible();
+    await expect(page.locator('#send-hotkey-cell')).toHaveText(key);
+    await page.close();
+  });
+}

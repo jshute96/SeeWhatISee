@@ -10,6 +10,12 @@ import fs from 'node:fs';
 import type { BrowserContext, Locator, Page, Worker } from '@playwright/test';
 import { type CaptureRecord, waitForDownloadPath, resetCaptureState } from '../fixtures/files';
 
+/**
+ * The modifiers that press one of the Capture page's Alt shortcuts. On a
+ * Mac, Option alone types a character while the prompt has focus.
+ */
+export const ALT = process.platform === 'darwin' ? 'Control+Alt' : 'Alt';
+
 // ─── Edit-dialog editor helpers ───────────────────────────────────
 //
 // The edit dialogs used to host a plain <textarea> where

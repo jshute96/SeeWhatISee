@@ -168,10 +168,10 @@ Chrome truncates the coordinates the DevTools protocol hands it, so
 `.github/workflows/test.yml` runs the same steps as `pnpm test` on
 Linux, macOS and Windows.
 
-- Pushes to `main` and pull requests run it on Linux only.
-- macOS and Windows run only when started manually, from the repo's
-  *Actions* tab or with `gh workflow run test.yml`. That runs all three
-  platforms; add `-f os=windows-latest` (or another) to run just one.
+- Pushes to `main` and pull requests run it on all three platforms.
+- To start a run manually, use the repo's *Actions* tab or
+  `gh workflow run test.yml`. Add `-f os=windows-latest` (or another)
+  to run just one platform.
 - The steps after the install all run even if an earlier one fails, so
   one run shows everything broken on a platform.
 - `tests/unit/skill-wrappers.test.mjs` runs the skill wrappers the way

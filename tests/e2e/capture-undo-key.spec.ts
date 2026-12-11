@@ -42,15 +42,15 @@ test('undo key: Ctrl+Z after drawing pops image edits, not text', async ({
   // was, so focus can't be what decides where Ctrl+Z goes.
   expect(await focusedId(capturePage)).toBe('prompt-text');
 
-  await capturePage.keyboard.press('Control+z');
+  await capturePage.keyboard.press('ControlOrMeta+z');
   expect(await readEditKinds(capturePage)).toEqual(['rect']);
-  await capturePage.keyboard.press('Control+z');
+  await capturePage.keyboard.press('ControlOrMeta+z');
   expect(await readEditKinds(capturePage)).toEqual([]);
   await expect(prompt).toHaveValue('hello');
 
   // Nothing left to undo: the key is still swallowed rather than
   // falling through to the text stack.
-  await capturePage.keyboard.press('Control+z');
+  await capturePage.keyboard.press('ControlOrMeta+z');
   await expect(prompt).toHaveValue('hello');
 
   await openerPage.close();
@@ -74,14 +74,14 @@ test('undo key: typing in the prompt hands Ctrl+Z back to the text', async ({
   await capturePage.keyboard.type('hello');
   await expect(prompt).toHaveValue('hello');
 
-  await capturePage.keyboard.press('Control+z');
+  await capturePage.keyboard.press('ControlOrMeta+z');
   // The typing burst is gone and the drawing survived.
   await expect(prompt).not.toHaveValue('hello');
   expect(await readEditKinds(capturePage)).toEqual(['rect']);
 
   // Clicking a palette tool takes the scope back to the image.
   await capturePage.locator('#tool-redact').click();
-  await capturePage.keyboard.press('Control+z');
+  await capturePage.keyboard.press('ControlOrMeta+z');
   expect(await readEditKinds(capturePage)).toEqual([]);
 
   await openerPage.close();
@@ -116,7 +116,7 @@ test('undo key: an arrow-key nudge mid-drag leaves the scope on the image', asyn
   await capturePage.mouse.up();
   expect(await readEditKinds(capturePage)).toEqual(['rect']);
 
-  await capturePage.keyboard.press('Control+z');
+  await capturePage.keyboard.press('ControlOrMeta+z');
   expect(await readEditKinds(capturePage)).toEqual([]);
   await expect(prompt).toHaveValue('hello');
 
@@ -142,7 +142,7 @@ test('undo key: text arriving without a keystroke takes the scope back', async (
   await capturePage.keyboard.insertText('pasted');
   await expect(prompt).toHaveValue('pasted');
 
-  await capturePage.keyboard.press('Control+z');
+  await capturePage.keyboard.press('ControlOrMeta+z');
   await expect(prompt).not.toHaveValue('pasted');
   expect(await readEditKinds(capturePage)).toEqual(['rect']);
 
@@ -167,7 +167,7 @@ test('undo key: Ctrl+Z on a save checkbox does nothing', async ({
   // mistaken for "a field the browser's text undo belongs to" — that
   // would let Chrome's default undo the prompt and yank focus there.
   await capturePage.locator('#cap-screenshot').focus();
-  await capturePage.keyboard.press('Control+z');
+  await capturePage.keyboard.press('ControlOrMeta+z');
   expect(await focusedId(capturePage)).toBe('cap-screenshot');
   await expect(prompt).toHaveValue('hello');
 
@@ -190,9 +190,9 @@ test('undo key: Ctrl+Shift+Z still redoes prompt text', async ({
 
   // The prompt owns the scope, so both spellings of redo stay the
   // browser's — the image's redo only fires when the scope is there.
-  await capturePage.keyboard.press('Control+z');
+  await capturePage.keyboard.press('ControlOrMeta+z');
   await expect(prompt).not.toHaveValue('hello');
-  await capturePage.keyboard.press('Control+Shift+z');
+  await capturePage.keyboard.press('ControlOrMeta+Shift+z');
   await expect(prompt).toHaveValue('hello');
 
   await openerPage.close();
@@ -218,7 +218,7 @@ test('undo key: Ctrl+Z with focus on neither half does nothing', async ({
   // nothing — and, crucially, Chrome's default doesn't get to undo
   // the typing and drag focus back into the field to show it.
   await capturePage.locator('#capture').focus();
-  await capturePage.keyboard.press('Control+z');
+  await capturePage.keyboard.press('ControlOrMeta+z');
   expect(await focusedId(capturePage)).toBe('capture');
   await expect(prompt).toHaveValue('hello');
   expect(await readEditKinds(capturePage)).toEqual(['rect']);
@@ -239,22 +239,22 @@ test('redo key: Ctrl+Y and Ctrl+Shift+Z put undone drawings back', async ({
 
   await dragRect(capturePage, { xPct: 0.2, yPct: 0.2 }, { xPct: 0.3, yPct: 0.3 });
   await dragRect(capturePage, { xPct: 0.4, yPct: 0.4 }, { xPct: 0.5, yPct: 0.5 });
-  await capturePage.keyboard.press('Control+z');
-  await capturePage.keyboard.press('Control+z');
+  await capturePage.keyboard.press('ControlOrMeta+z');
+  await capturePage.keyboard.press('ControlOrMeta+z');
   expect(await readEditKinds(capturePage)).toEqual([]);
 
-  await capturePage.keyboard.press('Control+y');
+  await capturePage.keyboard.press('ControlOrMeta+y');
   expect(await readEditKinds(capturePage)).toEqual(['rect']);
   // Both spellings drive the same stack.
-  await capturePage.keyboard.press('Control+Shift+z');
+  await capturePage.keyboard.press('ControlOrMeta+Shift+z');
   expect(await readEditKinds(capturePage)).toEqual(['rect', 'rect']);
 
   // Nothing left to redo — swallowed, not passed to the browser.
-  await capturePage.keyboard.press('Control+y');
+  await capturePage.keyboard.press('ControlOrMeta+y');
   expect(await readEditKinds(capturePage)).toEqual(['rect', 'rect']);
 
   // Undo still walks back through the re-done edits, one at a time.
-  await capturePage.keyboard.press('Control+z');
+  await capturePage.keyboard.press('ControlOrMeta+z');
   expect(await readEditKinds(capturePage)).toEqual(['rect']);
 
   await openerPage.close();
@@ -272,14 +272,14 @@ test('redo key: drawing after an undo discards the redo stack', async ({
   );
 
   await dragRect(capturePage, { xPct: 0.2, yPct: 0.2 }, { xPct: 0.3, yPct: 0.3 });
-  await capturePage.keyboard.press('Control+z');
+  await capturePage.keyboard.press('ControlOrMeta+z');
   expect(await readEditKinds(capturePage)).toEqual([]);
 
   // The usual redo semantics: a fresh edit on top of an undo means
   // the undone work is gone for good.
   await capturePage.locator('#tool-redact').click();
   await dragRect(capturePage, { xPct: 0.4, yPct: 0.4 }, { xPct: 0.5, yPct: 0.5 });
-  await capturePage.keyboard.press('Control+y');
+  await capturePage.keyboard.press('ControlOrMeta+y');
   expect(await readEditKinds(capturePage)).toEqual(['redact']);
 
   await openerPage.close();
@@ -303,11 +303,11 @@ test('redo key: a re-done Reset can be undone again', async ({
   await capturePage.locator('#reset').click();
   expect(await readEditKinds(capturePage)).toEqual([]);
 
-  await capturePage.keyboard.press('Control+z');
+  await capturePage.keyboard.press('ControlOrMeta+z');
   expect(await readEditKinds(capturePage)).toEqual(['rect']);
-  await capturePage.keyboard.press('Control+y');
+  await capturePage.keyboard.press('ControlOrMeta+y');
   expect(await readEditKinds(capturePage)).toEqual([]);
-  await capturePage.keyboard.press('Control+z');
+  await capturePage.keyboard.press('ControlOrMeta+z');
   expect(await readEditKinds(capturePage)).toEqual(['rect']);
 
   await openerPage.close();
@@ -326,11 +326,11 @@ test('redo key: Ctrl+Y in the prompt leaves the image alone', async ({
   const prompt = capturePage.locator('#prompt-text');
 
   await dragRect(capturePage, { xPct: 0.2, yPct: 0.2 }, { xPct: 0.3, yPct: 0.3 });
-  await capturePage.keyboard.press('Control+z');
+  await capturePage.keyboard.press('ControlOrMeta+z');
   // Typing hands the scope to the prompt, so the pending image redo
   // stays pending rather than firing on the next Ctrl+Y.
   await capturePage.keyboard.type('hello');
-  await capturePage.keyboard.press('Control+y');
+  await capturePage.keyboard.press('ControlOrMeta+y');
   expect(await readEditKinds(capturePage)).toEqual([]);
   await expect(prompt).toHaveValue('hello');
 
@@ -359,11 +359,11 @@ test('redo key: an in-place geometry op redoes its geometry', async ({
   const resized = await readLastBounds(capturePage, 'rect');
   expect(resized!.w).toBeLessThan(before!.w - 10);
 
-  await capturePage.keyboard.press('Control+z');
+  await capturePage.keyboard.press('ControlOrMeta+z');
   expect(await readEditKinds(capturePage)).toEqual(['rect']);
   expect((await readLastBounds(capturePage, 'rect'))!.w).toBeCloseTo(before!.w, 1);
 
-  await capturePage.keyboard.press('Control+y');
+  await capturePage.keyboard.press('ControlOrMeta+y');
   expect(await readEditKinds(capturePage)).toEqual(['rect']);
   const redone = await readLastBounds(capturePage, 'rect');
   expect(redone!.x).toBeCloseTo(resized!.x, 1);
@@ -371,7 +371,7 @@ test('redo key: an in-place geometry op redoes its geometry', async ({
 
   // Undoing the re-done resize still lands on the pre-drag geometry
   // rather than removing the edit.
-  await capturePage.keyboard.press('Control+z');
+  await capturePage.keyboard.press('ControlOrMeta+z');
   expect(await readEditKinds(capturePage)).toEqual(['rect']);
   expect((await readLastBounds(capturePage, 'rect'))!.w).toBeCloseTo(before!.w, 1);
 

@@ -167,7 +167,7 @@ test('view cropped: Ctrl+Y re-applies an undone re-frame, undoably', async ({
   // This is the path the whole snapshot design exists for: redo has
   // to swap the base image back *and* re-install `viewCropStack` /
   // `viewCropPct`, none of which an edit-kinds assertion can see.
-  await capturePage.keyboard.press('Control+y');
+  await capturePage.keyboard.press('ControlOrMeta+y');
   await waitForNaturalWidth(capturePage, cropped.w);
   expect(await readNaturalSize(capturePage)).toEqual(cropped);
   // The crop edit is consumed by the re-frame, exactly as on the
@@ -178,7 +178,7 @@ test('view cropped: Ctrl+Y re-applies an undone re-frame, undoably', async ({
 
   // And the re-done op is undoable again — the assertion that fails
   // if redo restored the picture but not the stack behind it.
-  await capturePage.keyboard.press('Control+z');
+  await capturePage.keyboard.press('ControlOrMeta+z');
   await waitForNaturalWidth(capturePage, full.w);
   expect(await readEditKinds(capturePage)).toEqual(['crop']);
   expect(await readEffectiveCrop(capturePage)).not.toBeNull();

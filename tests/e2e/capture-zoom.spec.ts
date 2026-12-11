@@ -67,7 +67,7 @@
 
 import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures/extension';
-import { openDetailsFlow, dragRect } from './details-helpers';
+import { ALT, openDetailsFlow, dragRect } from './details-helpers';
 
 type ZoomMode = 'fit' | number;
 
@@ -1155,12 +1155,12 @@ test('zoom: Alt+± steps by a doubling', async ({
   // KEY_ZOOM_FACTOR = 2, coarser than the wheel's ~1.28× detent on
   // purpose: a keypress is a discrete act, and needing three of them
   // to reach a useful zoom makes the shortcut feel broken.
-  await capturePage.keyboard.press('Alt+Equal');
+  await capturePage.keyboard.press(`${ALT}+Equal`);
   await expect.poll(() => readDisplayScale(capturePage)).toBeCloseTo(2, 2);
-  await capturePage.keyboard.press('Alt+Equal');
+  await capturePage.keyboard.press(`${ALT}+Equal`);
   await expect.poll(() => readDisplayScale(capturePage)).toBeCloseTo(4, 2);
 
-  await capturePage.keyboard.press('Alt+Minus');
+  await capturePage.keyboard.press(`${ALT}+Minus`);
   await expect.poll(() => readDisplayScale(capturePage)).toBeCloseTo(2, 2);
 
   await openerPage.close();

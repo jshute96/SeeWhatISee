@@ -1,7 +1,7 @@
 # Runs the same steps as `pnpm test` on Linux, macOS and Windows.
 #
-# Pushes to main and pull requests run it on Linux only. macOS and
-# Windows run only when started manually, until the tests pass there.
+# Pushes to main and pull requests run it on all three. A manual run can
+# pick just one.
 name: Tests
 
 on:
@@ -25,7 +25,7 @@ jobs:
       fail-fast: false
       matrix:
         # `inputs.os` is empty except on a manual run.
-        os: ${{ fromJSON(inputs.os == 'all' && '["ubuntu-latest", "macos-latest", "windows-latest"]' || format('["{0}"]', inputs.os || 'ubuntu-latest')) }}
+        os: ${{ fromJSON((inputs.os || 'all') == 'all' && '["ubuntu-latest", "macos-latest", "windows-latest"]' || format('["{0}"]', inputs.os)) }}
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45

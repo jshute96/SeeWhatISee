@@ -173,7 +173,8 @@ test('Shift+Enter on prompt always inserts a newline (promptEnter=send)', async 
   await openerPage.close();
 });
 
-test('Ctrl+Enter on prompt always submits, even when promptEnter=newline', async ({
+// Meta is Cmd, the Mac's equivalent of Ctrl.
+for (const modifier of ['Control', 'Meta']) test(`${modifier}+Enter on prompt always submits, even when promptEnter=newline`, async ({
   extensionContext,
   fixtureServer,
   getServiceWorker,
@@ -188,7 +189,7 @@ test('Ctrl+Enter on prompt always submits, even when promptEnter=newline', async
   );
   await installButtonClickSpy(capturePage);
   await capturePage.locator('#prompt-text').focus();
-  await capturePage.keyboard.press('Control+Enter');
+  await capturePage.keyboard.press(`${modifier}+Enter`);
   expect(await readButtonClickSpy(capturePage)).toEqual(['capture']);
   await capturePage.close();
   await openerPage.close();
@@ -263,7 +264,7 @@ test('\\+Enter swap is undoable (Ctrl+Z restores the backslash)', async ({
   await capturePage.keyboard.type('abc\\');
   await capturePage.keyboard.press('Enter');
   await expect(prompt).toHaveValue('abc\n');
-  await capturePage.keyboard.press('Control+Z');
+  await capturePage.keyboard.press('ControlOrMeta+Z');
   await expect(prompt).toHaveValue('abc\\');
   await capturePage.close();
   await openerPage.close();
@@ -290,7 +291,7 @@ test('Ctrl+Enter on text ending in `\\` always submits (does not eat the backsla
   const prompt = capturePage.locator('#prompt-text');
   await prompt.focus();
   await capturePage.keyboard.type('foo\\');
-  await capturePage.keyboard.press('Control+Enter');
+  await capturePage.keyboard.press('ControlOrMeta+Enter');
   expect(await readButtonClickSpy(capturePage)).toEqual(['capture']);
   // Backslash is preserved — Ctrl+Enter just submits.
   await expect(prompt).toHaveValue('foo\\');

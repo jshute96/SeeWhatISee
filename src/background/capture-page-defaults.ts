@@ -21,8 +21,8 @@ export type CapturePageDefaultButton = 'capture' | 'ask';
  *   - 'send'    → fire the chosen default button (Capture or Ask).
  *   - 'newline' → insert a newline (default browser behaviour).
  *
- * Shift+Enter always inserts a newline and Ctrl+Enter always sends —
- * the radio only steers the un-modified Enter key.
+ * Shift+Enter always inserts a newline, and Ctrl+Enter or Cmd+Enter
+ * always sends — the radio only steers the un-modified Enter key.
  */
 export type CapturePagePromptEnter = 'send' | 'newline';
 

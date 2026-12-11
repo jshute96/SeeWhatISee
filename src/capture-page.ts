@@ -45,6 +45,7 @@ import {
   type ZoomMode,
 } from './capture-page/zoom.js';
 import { createMenuPopover } from './capture-page/menu-popover.js';
+import { altShortcutKey } from './capture-page/alt-keys.js';
 import { isKeyboardClick } from './capture-page/menu-keys.js';
 import { initUndoScope } from './capture-page/undo-scope.js';
 import { initWatchStatus } from './capture-page/watch-status.js';
@@ -204,7 +205,7 @@ interface DetailsData {
     defaultButton: 'capture' | 'ask';
     /** Plain-Enter behaviour in the Prompt textarea: 'send' fires the
      *  default button, 'newline' inserts a newline. Shift+Enter is
-     *  always newline; Ctrl+Enter is always send. */
+     *  always newline; Ctrl+Enter or Cmd+Enter is always send. */
     promptEnter: 'send' | 'newline';
   };
   /**
@@ -806,8 +807,8 @@ let currentDefaultButton: 'capture' | 'ask' = 'capture';
 
 // Plain-Enter behaviour in the Prompt textarea — 'send' fires the
 // default button, 'newline' lets the textarea insert the newline
-// natively. Shift+Enter and Ctrl+Enter ignore this and always do
-// newline / send respectively.
+// natively. Shift+Enter and Ctrl+Enter (or Cmd+Enter) ignore this and
+// always do newline / send respectively.
 let currentPromptEnter: 'send' | 'newline' = 'send';
 
 /**
@@ -816,7 +817,8 @@ let currentPromptEnter: 'send' | 'newline' = 'send';
  * Ask buttons so both surfaces get the same modifier semantics:
  *
  *   - shift-click → keep the page open (returns `false`).
- *   - ctrl-click  → close the page (returns `true`).
+ *   - ctrl-click  → close the page (returns `true`). Cmd-click on a
+ *     Mac, where the OS turns ctrl-click into a right-click.
  *   - plain click → the button's own default (`defaultClose`).
  *
  * shift wins over ctrl when both are held, so an ambiguous chord
@@ -824,7 +826,7 @@ let currentPromptEnter: 'send' | 'newline' = 'send';
  */
 function closeAfterFromModifiers(e: MouseEvent, defaultClose: boolean): boolean {
   if (e.shiftKey) return false;
-  if (e.ctrlKey) return true;
+  if (e.ctrlKey || e.metaKey) return true;
   return defaultClose;
 }
 
@@ -881,7 +883,7 @@ promptInput.addEventListener('keydown', (e) => {
   // Three Enter variants — fixed to avoid mode confusion:
   //   - Shift+Enter: always newline. Wins over Ctrl+Shift+Enter too —
   //     we treat any Shift hold as "user wants a literal newline".
-  //   - Ctrl+Enter (no Shift): always send.
+  //   - Ctrl+Enter or Cmd+Enter (no Shift): always send.
   //   - Plain Enter: follows the user's `promptEnter` setting; defaults
   //     to send. When set to 'newline' we fall through to native
   //     textarea handling.
@@ -893,9 +895,10 @@ promptInput.addEventListener('keydown', (e) => {
   if (e.shiftKey) return;
   // Backslash + Enter on plain Enter in send mode: erase the trailing
   // `\` and insert a newline, matching CLI coding agents. Skipped for
-  // Ctrl+Enter (always submits) and 'newline' mode (plain Enter already
+  // Ctrl/Cmd+Enter (always submits) and 'newline' mode (plain Enter already
   // inserts a newline natively).
-  if (!e.ctrlKey && currentPromptEnter === 'send') {
+  const sendModifier = e.ctrlKey || e.metaKey;
+  if (!sendModifier && currentPromptEnter === 'send') {
     const start = promptInput.selectionStart ?? 0;
     const end = promptInput.selectionEnd ?? 0;
     if (start === end && start > 0 && promptInput.value[start - 1] === '\\') {
@@ -909,7 +912,7 @@ promptInput.addEventListener('keydown', (e) => {
       return;
     }
   }
-  const sendIntent = e.ctrlKey || currentPromptEnter === 'send';
+  const sendIntent = sendModifier || currentPromptEnter === 'send';
   if (sendIntent) {
     if (clickDefaultPageButton()) e.preventDefault();
   }
@@ -930,8 +933,9 @@ document.addEventListener('keydown', (e) => {
   // Alt+N would flip hidden checkboxes and Alt+C / Alt+A would
   // "click" hidden buttons — surprising no-ops at best.
   if (staleMode) return;
-  if (!e.altKey || e.shiftKey) return;
-  const key = e.key.toLowerCase();
+  if (e.shiftKey) return;
+  const key = altShortcutKey(e);
+  if (key === null) return;
   // Alt+C clicks the Capture button. Alt+A opens the Ask menu.
   // Alt+S / Alt+H toggle the screenshot / HTML checkboxes. Alt+N
   // toggles the master "Save selection" checkbox. Alt+L / Alt+T /

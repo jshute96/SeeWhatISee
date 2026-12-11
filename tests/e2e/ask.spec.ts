@@ -36,7 +36,7 @@
 
 import { test, expect } from '../fixtures/extension';
 import { waitForCaptureQuota } from '../fixtures/capture-quota';
-import { dragRect, openDetailsFlow, seedSelection } from './details-helpers';
+import { ALT, dragRect, openDetailsFlow, seedSelection } from './details-helpers';
 import {
   clickExistingFakeClaudeItem,
   clickNewClaudeItem,
@@ -1104,8 +1104,7 @@ test('Alt+A fires the Ask button (does not open the menu)', async ({
     prompt: 'sent via Alt+A',
   });
 
-  await capturePage.locator('body').focus();
-  await capturePage.keyboard.press('Alt+a');
+  await capturePage.keyboard.press(`${ALT}+a`);
 
   // Status line lights up because the keyboard path now sends.
   await expect(capturePage.locator('#ask-status')).toHaveText('Sent.', {
@@ -1154,7 +1153,11 @@ test('ask: shift-click leaves the page open after a successful Ask (matches plai
   await openerPage.close();
 });
 
-test('ask: ctrl-click closes the Capture page and leaves focus on the provider tab', async ({
+// Meta-click is Cmd-click, the Mac's equivalent of ctrl-click. A Mac
+// turns ctrl-click into a right-click, so only Cmd-click is tested there.
+const CLOSE_CLICK_MODIFIERS: ('Control' | 'Meta')[] =
+  process.platform === 'darwin' ? ['Meta'] : ['Control', 'Meta'];
+for (const modifier of CLOSE_CLICK_MODIFIERS) test(`ask: ${modifier}-click closes the Capture page and leaves focus on the provider tab`, async ({
   extensionContext,
   fixtureServer,
   getServiceWorker,
@@ -1182,7 +1185,7 @@ test('ask: ctrl-click closes the Capture page and leaves focus on the provider t
 
   await Promise.all([
     capturePage.waitForEvent('close'),
-    capturePage.locator('#ask-btn').click({ modifiers: ['Control'] }),
+    capturePage.locator('#ask-btn').click({ modifiers: [modifier] }),
   ]);
   expect(capturePage.isClosed()).toBe(true);
 
@@ -1312,7 +1315,7 @@ test('ask: per-provider Ask <X> button respects ctrl-click (closes Capture page)
 
   await Promise.all([
     capturePage.waitForEvent('close'),
-    providerRows.first().click({ modifiers: ['Control'] }),
+    providerRows.first().click({ modifiers: ['ControlOrMeta'] }),
   ]);
   expect(capturePage.isClosed()).toBe(true);
 
@@ -1353,7 +1356,7 @@ test('ask: shift+ctrl chord keeps the page open (shift wins)', async ({
     saveHtml: false,
     prompt: 'shift+ctrl ask',
   });
-  await capturePage.locator('#ask-btn').click({ modifiers: ['Shift', 'Control'] });
+  await capturePage.locator('#ask-btn').click({ modifiers: ['Shift', 'ControlOrMeta'] });
 
   await expect(capturePage.locator('#ask-status')).toHaveText('Sent.', {
     timeout: 15_000,

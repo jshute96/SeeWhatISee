@@ -297,7 +297,8 @@ referenced from this doc live in
   selection format (HTML / text / markdown respectively), also
   auto-checking the master. All are no-ops when their control is
   disabled. Holding Shift suppresses every Alt hotkey so the user
-  can still type shifted letters in other focus paths.
+  can still type shifted letters in other focus paths. On a Mac these
+  are read differently; see [Alt shortcuts on a Mac](#alt-shortcuts-on-a-mac).
 
 ### Per-row icon buttons
 
@@ -438,8 +439,9 @@ moves the layout under the measurement:
   agents so the familiar shortcut lands the expected behavior.
   The swap goes through `execCommand('insertText')` so Ctrl+Z
   restores the backslash. Skipped in `'newline'` mode (plain
-  Enter is already a newline) and on Ctrl+Enter (always submits).
-- Ctrl+Enter always submits via the chosen default button —
+  Enter is already a newline) and on Ctrl+Enter or
+  Cmd+Enter (always submits).
+- Ctrl+Enter (or Cmd+Enter) always submits via the chosen default button —
   overrides `promptEnter='newline'` so a user with that setting
   can still send without clicking.
 - The chosen default button also gets a `.is-default` highlight
@@ -2042,9 +2044,9 @@ Click modifiers route the post-save lifecycle:
 - **Shift-click** — same save, but the SW keeps the page open and
   preserves the per-tab session so the user can edit / retake /
   re-save without losing the staged content.
-- **Ctrl-click** — same as plain click on the Capture button. The
-  modifier exists for symmetry: the same chord on the Ask button
-  is the explicit "send and dismiss" gesture, and that path
+- **Ctrl-click** (Cmd-click on a Mac) — same as plain click on the
+  Capture button. The modifier exists for symmetry: the same chord
+  on the Ask button is the explicit "send and dismiss" gesture, and that path
   leaves focus on the destination provider tab rather than the
   opener (see [`ask-on-web.md`](ask-on-web.md)).
 - On any error the SW keeps the page open regardless of modifier
@@ -2336,7 +2338,8 @@ programmatic dispatch for).
   - **Alt+−** / **Alt++** (plus a quiet **Alt+=** alias that doesn't
     require Shift), which step by a **doubling**, not by the wheel's
     detent. A keypress is a discrete act; needing three of them to
-    reach a useful zoom reads as broken.
+    reach a useful zoom reads as broken. See also
+    [Alt shortcuts on a Mac](#alt-shortcuts-on-a-mac).
 - Plain wheel / trackpad swipe falls through to native `.image-box`
   scroll — important for panning a tall image while zoomed in.
 - **Range.** Zoom-in stops at `ZOOM_MAX` (8). Zoom-out stops at the
@@ -2445,8 +2448,9 @@ programmatic dispatch for).
 ### macOS tooltip modifiers
 
 - On macOS, `initZoom` rewrites every `title` on the page that names
-  `Ctrl` or `Alt` to say `Cmd` / `Option` instead. The handlers
-  already accept `metaKey` / `altKey`; only the label needs swapping.
+  `Ctrl` or `Alt` to say `Cmd` / `Control+Option` instead. It names
+  Control+Option because Option alone doesn't work in the prompt (see
+  below).
 - Today that's the Zoom button and Undo. It scans `[title]` rather
   than a list of ids — the list it replaced still named the Line /
   Arrow buttons after their Ctrl hint had left the title, and knew
@@ -2456,6 +2460,23 @@ programmatic dispatch for).
   the rest of the web does.
 - One pass at init, so a title written later doesn't pick it up. None
   do today; the alternative is observing every title on the page.
+
+### Alt shortcuts on a Mac
+
+`altShortcutKey` (`src/capture-page/alt-keys.ts`) reads the key for
+every Alt shortcut on the page: Capture, Ask, the save options and
+zoom.
+
+- Option is how Mac users type symbols, so `e.key` isn't the plain key:
+  Option+C gives `ç`, Option+- gives `–`.
+- On a Mac the key comes from `e.code` instead, translated with
+  `navigator.keyboard.getLayoutMap()` so that it matches what's printed
+  on a non-US keyboard. Without a layout map it assumes a US keyboard.
+- In a text field, Option+key types its character. Option+letter is
+  ordinary typing on many keyboards (`ś` in Polish, `@` in German), and
+  the prompt has focus when the page opens.
+- Control+Option+key is the shortcut everywhere, text fields included.
+  Mac browsers use the same modifiers for a page's `accesskey`s.
 
 ### Wheel + keyboard zoom + middle-click pan
 

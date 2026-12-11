@@ -11,7 +11,7 @@
 
 import { type Page } from '@playwright/test';
 import { test, expect } from '../fixtures/extension';
-import { openDetailsFlow } from './details-helpers';
+import { ALT, openDetailsFlow } from './details-helpers';
 import { resetCaptureState, seedCaptureLog } from '../fixtures/files';
 
 interface GateApi {
@@ -113,7 +113,7 @@ test('the Capture page suspends its Alt shortcuts behind the dialog', async ({
   await expect(capturePage.locator('#file-access-dialog')).toBeVisible();
   const saveHtml = capturePage.locator('#cap-html');
   const before = await saveHtml.isChecked();
-  await capturePage.keyboard.press('Alt+h');
+  await capturePage.keyboard.press(`${ALT}+h`);
   expect(await saveHtml.isChecked()).toBe(before);
   await capturePage.close();
 });

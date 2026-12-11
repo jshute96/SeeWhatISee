@@ -862,6 +862,9 @@ async function init(): Promise<void> {
   });
 
   try {
+    if ((await chrome.runtime.getPlatformInfo()).os === 'mac') {
+      $('#send-hotkey-cell').textContent = 'Cmd+Enter';
+    }
     const data = await getOptionsData();
     renderAll(data);
   } catch (err) {

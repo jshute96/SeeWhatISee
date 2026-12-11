@@ -69,8 +69,8 @@ interface CaptureDetailsDefaults {
     gets the highlight ring.
   - which one fires when the user presses Enter on the Prompt.
 - `promptEnter` only steers the un-modified Enter key in the Prompt
-  textarea. Shift+Enter always inserts a newline; Ctrl+Enter always
-  fires the default button.
+  textarea. Shift+Enter always inserts a newline; Ctrl+Enter or
+  Cmd+Enter always fires the default button.
 - Degraded-state fallback: if `defaultButton='ask'` but the Ask
   split is disabled (no provider enabled, mid-Ask round-trip),
   Enter falls through to `#capture` rather than silently dropping
@@ -332,7 +332,8 @@ Sections are rendered top-to-bottom in this order:
     - `Enter` → Submit prompt / Add newline radios (the `promptEnter`
       setting; defaults to *Submit prompt*).
     - `Shift+Enter` → fixed `Add newline`.
-    - `Ctrl+Enter` → fixed `Submit prompt`.
+    - `Ctrl+Enter` (shown as `Cmd+Enter` on a Mac) → fixed
+      `Submit prompt`.
   - *Default submit button* table — columns `Button` / `Description`.
     The Button cell renders each option as a `.btn-mock` span styled
     to look like the actual Capture-page button (1px dark border,
