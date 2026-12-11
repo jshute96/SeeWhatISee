@@ -67,8 +67,9 @@ is only one part of:
 - **`expires`** — the freshness deadline, and the whole of it. There is
   no separate heartbeat field to reason about.
 - **`resumeAfter`** — the `--after` value the next run of this session
-  is expected to carry. Only single-shot runs write it; a `--loop`
-  watcher has no gaps.
+  is expected to carry. A `--loop` watcher also writes it while it
+  runs, as the last capture it has dealt with; see
+  [Resuming a killed watch](#resuming-a-killed-watch).
 - **`kind`** — absent for the script, `"server"` for a watch a
   long-lived server holds. It decides how the session is stopped, and
   what the Capture page calls it. See
@@ -193,6 +194,51 @@ that take turns holding it.
 - If an agent drops or mangles `--after`, the match simply fails and
   the run reads as a new watch. Degraded, not broken.
 
+### Resuming a killed watch
+
+A `--loop` watcher has no gaps of its own, but its client can end it.
+Claude Code's `Monitor` does so after at most 30 minutes, and the agent
+then starts another with `--resume`.
+
+- On SIGTERM, a `--loop` run leaves its status file with `pid: null`,
+  its `resumeAfter`, and a lease that has already expired. The Capture
+  page shows no watch, since the agent may be gone for good.
+- Windows ends a process without giving it a chance to do that. So a
+  running `--loop` watcher keeps `resumeAfter` up to date as it goes.
+- `--resume` adopts the session in the status file and goes on from its
+  `resumeAfter`, as if that had been passed as `--after`. It can't tell
+  whose session that is, so if another script watcher took the slot in
+  the meantime, it continues from that one's place.
+- `--stop` between the two is answered as in any other gap: the request
+  waits, and the `--resume` run exits on entry.
+- With nothing to resume, it warns and watches as usual. That includes
+  a watch that was killed while `log.json` was still empty, where a
+  `--stop` before the `--resume` run is lost too.
+- It never resumes a `kind: "server"` session.
+
+### Which one restarts a loop: `--after` or `--resume`
+
+Use `--after` when the agent has a timestamp to pass. Use `--resume`
+when the script was killed and the agent may not have one.
+
+| | `--after <timestamp>` | `--resume` |
+|--|--|--|
+| Used by | the single-shot loops | Claude's streaming watch |
+| Why the script ended | it exits after each capture | `Monitor` killed it at its time limit |
+| Who keeps the place | the agent, from the last capture it received | the script, in `resumeAfter` |
+| Role of the status file | shows that this run continues the session | also supplies the place |
+
+Either way, the script finds that timestamp in `log.json`, emits what
+follows it, and then waits for more.
+
+`--after` is safer where it works, so the single-shot loops keep it:
+
+- It names a capture the agent received. `resumeAfter` names the last
+  one the script printed, so a capture printed just before a kill is
+  lost if it never reached the agent.
+- It can't continue from another watcher's place by mistake.
+- It finds the place even if the status file is gone.
+
 ### The two lease lengths
 
 - **Running: `now + 90s`, refreshed every 30s** from the same 0.5s poll
@@ -209,8 +255,9 @@ that take turns holding it.
 ## What a run does on entry
 
 1. **Read `.watch-status.json`.** A session whose `resumeAfter` matches
-   my `--after` is mine: adopt its `sessionStarted`. Otherwise mint a
-   new session, stamping `sessionStarted = now`.
+   my `--after` is mine: adopt its `sessionStarted`. With `--resume`,
+   any script session with a `resumeAfter` is. Otherwise mint a new
+   session, stamping `sessionStarted = now`.
 2. **Displace whatever is still running.** A status file naming a live
    `pid` — or, for an old bundle's watcher, a live `.watch.pid` with no
    session file — gets the takeover signal and the escalation behind
@@ -337,7 +384,9 @@ Why these two signals:
   `timeout` send SIGTERM. So receiving one can only mean this script
   asked, which is what makes the clean exit code trustworthy.
 - SIGTERM and SIGINT keep their old meaning — killed — and still exit
-  143 after releasing the files.
+  143 after releasing the files. The exception is a `--loop` run's
+  status file on SIGTERM; see
+  [Resuming a killed watch](#resuming-a-killed-watch).
 
 The escalation, in `kill_pid`:
 
@@ -365,12 +414,15 @@ the files instead:
 - **A run counts as live** while its lease hasn't expired, rather than
   while its pid exists.
 - **A watcher that was killed** leaves its record behind. `--stop` gets
-  no answer, so it clears the files and reports `No watch to stop`.
+  no answer, so it clears the files and reports `No watch to stop`. If
+  the record has a `resumeAfter`, the request waits for the next run
+  instead.
 - **Nothing is escalated.** A watcher too stuck to poll keeps running
   until its agent or the user ends it.
 
-Replacing or deleting a file fails on Windows while another process has
-it open, so the script retries both briefly.
+Reading, replacing or deleting a file can fail on Windows while another
+process has it open. The script retries replacing and deleting these
+files, and reading the status file and `log.json`.
 
 `HAVE_SIGNALS` in the script selects this path. The tests cover it on
 any platform by removing the two signals before running the script.
@@ -387,7 +439,7 @@ because the run exits non-zero, which the skill tells the agent means
 - **Any other non-zero** — killed or errored. The script's own error
   exits are 1 and 2; a signal it doesn't handle shows up as 128 + the
   signal number. SIGTERM and SIGINT it *does* handle, and both exit 143
-  after releasing its files.
+  after cleaning up its files.
 - A `--loop` watcher exits **0** on a stop request instead: the process
   ending is itself the end of the watch, with nobody left to misread
   the code.
@@ -405,6 +457,9 @@ removal is the script's:
   this run's session — checked, then deleted, so a run claiming the
   slot inside that window is repaired by its next heartbeat. A run acting on a stop request deletes that
   request first, so it can't outlive the session it stopped.
+- **A killed `--loop` run** (SIGTERM): drops `.watch.pid`, and leaves
+  the status file for a `--resume` run, with `pid: null` and a lease
+  that has expired.
 - **End of a run, session continuing**: drops `.watch.pid`, and
   rewrites the status file with `pid: null`, `resumeAfter` and the gap
   lease.

@@ -258,8 +258,14 @@ export class WatchSession {
       // else belongs to another watcher, and taking the slot from it is the
       // takeover the protocol expects.
       const mine = published !== null && published.sessionStarted === this.lastSession;
+      // (A script's record can name the same cursor, even while it is
+      // running, and two watchers sharing a session can't tell each other
+      // apart.)
       const resumed =
-        published !== null && after !== undefined && published.resumeAfter === after;
+        published !== null &&
+        published.kind === SESSION_KIND &&
+        after !== undefined &&
+        published.resumeAfter === after;
       this.session =
         published !== null && (mine || resumed)
           ? published.sessionStarted

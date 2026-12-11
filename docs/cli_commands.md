@@ -87,8 +87,8 @@ field on the record. See
   just-processed record's `timestamp` as `--after <ts>` on the next
   invocation, which checks `log.json` for unseen records before
   blocking. Claude's `Monitor`-backed watcher streams records without
-  relaunching for each one, and needs `--after` only when the monitor
-  reaches its time limit and is started again.
+  relaunching for each one. It is relaunched with `--resume` instead
+  when the monitor reaches its time limit.
 - **`--after` is a cursor, not a time comparison.** It locates the
   record carrying that exact `timestamp` and emits whatever follows
   it in log order.
@@ -138,9 +138,11 @@ field on the record. See
   exiting, so the agent gets a notification per capture without
   relaunching the watcher.
 - `Monitor` ends every command after at most 30 minutes and notifies the
-  agent. The skill tells it to start the watcher again with
-  `--after <last timestamp>`, which first emits any captures taken in
-  between.
+  agent. The skill tells it to start the watcher again with `--resume`.
+  - That first emits any captures taken in between.
+  - The script keeps the place itself, in `.watch-status.json`, so it
+    works even if the agent hasn't received a capture to name in
+    `--after`.
 - The watcher publishes `.watch-status.json` (and the deprecated
   `.watch.pid`) so a second invocation takes the slot from the first.
   `/see-what-i-see-stop` runs the
@@ -550,7 +552,7 @@ wrappers.
 | Wrapper | Forwards to `SeeWhatISee.py` flags | Source → Target | Emits |
 |---------|------------------------------------|------------------|-------|
 | `skills/release-claude/plugin/skills/see-what-i-see/scripts/get-latest.sh`        | `--get-latest`                                  | `$DIR` (in place) | last record |
-| `skills/release-claude/plugin/skills/see-what-i-see-watch/scripts/watch.sh`       | `--watch --loop` (forwards `--after`, `--print_selection`, `--stop`, `--directory`) | `$DIR` (in place) | one JSON record per capture, streaming until stopped |
+| `skills/release-claude/plugin/skills/see-what-i-see-watch/scripts/watch.sh`       | `--watch --loop` (forwards `--resume`, `--after`, `--print_selection`, `--stop`, `--directory`) | `$DIR` (in place) | one JSON record per capture, streaming until stopped |
 | `skills/release-claude/plugin/skills/see-what-i-see-stop/scripts/stop.sh`         | `--stop`                                        | `$DIR` (in place) | none (just stops the watcher) |
 | `skills/release-claude/plugin/skills/see-what-i-see-history/scripts/history.sh`   | `--history`, then the caller's history flags; refuses a run with no count or filter | `$DIR` (in place) | one JSON record per match |
 | `skills/release-gemini/skills/see-what-i-see/scripts/copy-last-snapshot.sh`   | `--gemini --get-latest --copy`              | `$SRC_DIR` → `$TARGET_DIR` (copied) | last record |

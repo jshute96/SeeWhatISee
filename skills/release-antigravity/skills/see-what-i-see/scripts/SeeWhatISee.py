@@ -79,6 +79,10 @@ ARTIFACT_KEYS = ("screenshot", "contents", "selection")
 
 POLL_SECONDS = 0.5
 
+# How long a starting watcher keeps trying to read a log.json that
+# exists but can't be opened, as when a virus scanner is holding it.
+ENTRY_READ_SECONDS = 10
+
 # Files in the source dir that coordinate who is watching, and let the
 # extension show and stop us (see docs/watch-protocol.md).
 #
@@ -203,8 +207,9 @@ General options:
   --help               Show this help and exit.
 
 Options set by the skill wrapper scripts:
-  --history            Fail if no action, count or filter is given, rather
-                       than defaulting to --get-latest.
+  --history            Fail if no count or filter is given, rather than
+                       defaulting to --get-latest. With --gemini, other
+                       actions are also accepted.
   --gemini             Accept --copy, which is --copy-to-dir with the
                        directory Gemini CLI can read for this workspace.
 
@@ -218,6 +223,9 @@ Options for --watch:
   --after TIMESTAMP    Before polling, emit the record(s) that follow the last
                        record with TIMESTAMP in log.json. TIMESTAMP must match
                        an existing record's `timestamp` field exactly.
+  --resume             Continue the last watch if it was killed (for example by
+                       a time limit), starting with captures it didn't emit.
+                       Used in place of --after by a --loop watch.
   --catch-up-one       Constrain --after to emit just a single record, not all
                        available records.
                        Mutually exclusive with --loop.
@@ -255,6 +263,7 @@ class Options:
         self.use_lockfiles = True  # --no-lockfiles opts out
         self.loop = False
         self.after = None
+        self.resume = False
         self.catch_up_one = False
         self.print_selection = False
         self.list_unlinked = False
@@ -325,6 +334,8 @@ def parse_args(argv):
             opts.loop = True
         elif arg == "--after":
             opts.after = value(arg, rest)
+        elif arg == "--resume":
+            opts.resume = True
         elif arg == "--catch-up-one":
             opts.catch_up_one = True
         elif arg == "--print_selection":
@@ -343,15 +354,6 @@ def parse_args(argv):
         if inline is not None and len(rest) == unconsumed:
             die("Error: %s takes no value" % arg, 2)
 
-    if not any_action:
-        # A history run that lost its flags would otherwise describe the
-        # newest capture, quietly answering a different question.
-        if opts.history:
-            die("Error: pass a count (--limit N / --all) or a filter "
-                "(--search / --filter_site / --filter_time). "
-                "--help lists them.", 2)
-        opts.get_latest = True
-
     # The filters narrow a history listing, so on their own they mean
     # "list the history, filtered". They default to the most recent 10
     # matches rather than --all: a bare search is an interactive "what
@@ -363,6 +365,16 @@ def parse_args(argv):
     if filtering and not opts.list:
         opts.limit = str(SEARCH_DEFAULT_LIMIT)
         opts.list = True
+
+    # A history run that lost its flags would otherwise describe the
+    # newest capture, quietly answering a different question. Gemini's
+    # wrapper has always allowed the other actions too.
+    if opts.history and not opts.list and not (opts.gemini and any_action):
+        die("Error: pass a count (--limit N / --all) or a filter "
+            "(--search / --filter_site / --filter_time). "
+            "--help lists them.", 2)
+    if not any_action:
+        opts.get_latest = True
 
     validate(opts)
     return opts
@@ -376,18 +388,26 @@ def validate(opts):
                 or opts.copy_to_dir is not None or opts.print_selection):
             die("Error: --list-unlinked-files cannot be combined with other "
                 "actions", 2)
-    # These three modify watch behavior only — passing them without
+    # These modify watch behavior only — passing them without
     # --watch would silently do nothing, which is the kind of "looks
     # like it worked" failure that wastes debugging time.
     if not opts.watch:
         if opts.after is not None:
             die("Error: --after only applies with --watch", 2)
+        if opts.resume:
+            die("Error: --resume only applies with --watch", 2)
         if opts.loop:
             die("Error: --loop only applies with --watch", 2)
         if opts.catch_up_one:
             die("Error: --catch-up-one only applies with --watch", 2)
         if not opts.use_lockfiles:
             die("Error: --no-lockfiles only applies with --watch", 2)
+    if opts.resume:
+        if opts.after is not None:
+            die("Error: --after and --resume are mutually exclusive", 2)
+        # The lock files are where the killed watch left its place.
+        if not opts.use_lockfiles:
+            die("Error: --resume cannot be combined with --no-lockfiles", 2)
     # --catch-up-one is the Gemini single-shot pattern ("emit at most
     # one then exit"); --loop says "keep polling forever".
     if opts.catch_up_one and opts.loop:
@@ -621,18 +641,21 @@ def read_records(path):
 def read_lines(path, fatal=False):
     """Every non-empty line of a file, in file order.
 
-    Unreadable reads as empty by default, unlike the readers above: the
-    poll loop holds a cursor and so recovers on the next poll. A
-    one-shot caller (--get-latest) passes `fatal=True`, since it has no
-    next poll and a log it can't read is an error.
+    None if the file can't be read, which the poll loop must not take
+    for an emptied log: it holds a cursor, and tries again on the next
+    poll. A one-shot caller (--get-latest) passes `fatal=True`, since it
+    has no next poll and a log it can't read is an error.
     """
-    try:
+    def read():
         with open(path, encoding="utf-8", errors="replace") as handle:
-            return [line for line in handle.read().splitlines() if line.strip()]
+            return handle.read()
+    try:
+        return [line for line in retry_if_busy(read).splitlines()
+                if line.strip()]
     except OSError as err:
         if fatal:
             die("Error: cannot read %s: %s" % (path, err.strerror), 2)
-        return []
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -1069,9 +1092,9 @@ def list_unlinked_files(source_dir, log_path):
 def retry_if_busy(operation):
     """Run a file operation, retrying briefly if the file is in use.
 
-    Windows refuses to replace or delete a file while another process
-    has it open, and the extension and the MCP server read these files
-    at any moment. Elsewhere a PermissionError won't pass, so it's
+    Windows can refuse to read, replace or delete a file while another
+    process has it open, and the extension and the MCP server use these
+    files at any moment. Elsewhere a PermissionError won't pass, so it's
     raised at once.
     """
     for _ in range(10 if os.name == "nt" else 0):
@@ -1203,9 +1226,11 @@ def read_status(status_path):
     session name — is the same answer: nobody is named here. This runs
     on the exit path of every watcher, so it must not raise.
     """
-    try:
+    def read():
         with open(status_path, encoding="utf-8") as handle:
-            data = json.load(handle)
+            return json.load(handle)
+    try:
+        data = retry_if_busy(read)
     except (OSError, ValueError):
         return None
     if not isinstance(data, dict):
@@ -1390,8 +1415,9 @@ def stop_watcher(source_dir, queue=True):
         # it when we go on to watch; otherwise ask it by file.
         if not queue or ask_by_file(source_dir, status):
             return STOP_SIGNALLED
-        # Nobody answered, so the run died without cleaning up and its
-        # lease hasn't run out yet. Fall through to clear its files.
+        # Nobody answered: the run died without cleaning up, or handed
+        # the session back just as we asked. The record now says which.
+        status = read_status(status_path)
     pid = watcher_pid(source_dir)
     if pid is not None and pid_alive(pid):
         kill_pid(pid, STOP_SIGNAL)
@@ -1472,6 +1498,17 @@ def stop_server(source_dir, status):
     return STOP_QUEUED
 
 
+def killed_watch_place(status):
+    """The `resumeAfter` a --resume run goes on from, or None.
+
+    Not from a server's record: adopting that session wouldn't look to
+    the server like another watcher taking over.
+    """
+    if status is None or status.get("kind") == SERVER_KIND:
+        return None
+    return status.get("resumeAfter")
+
+
 def adopted_session(status, after):
     """The session this run continues, or None to start a new one.
 
@@ -1492,10 +1529,11 @@ class WatchSlot:
     """This run's hold on the watch slot, and how it gives it back.
 
     A slot belongs to a *session*, which outlives the runs of a
-    single-shot loop. A run ends one of two ways: `hand_back` (another
-    run of this session is expected, so the session stays published
-    with a gap lease) or `release` (the session is over, so its files
-    go with it).
+    single-shot loop. A run ends one of three ways:
+    - `hand_back`: another run of this session is expected, so the
+      session stays published with a gap lease.
+    - `suspend`: the run was killed, and may be continued by a --resume.
+    - `release`: the session is over, so its files are deleted.
     """
 
     def __init__(self, source_dir, session):
@@ -1505,6 +1543,9 @@ class WatchSlot:
         self.session = session
         self.status_path = os.path.join(source_dir, STATUS_FILE)
         self.pidfile = os.path.join(source_dir, PID_FILE)
+        # The last capture a --loop run has dealt with. Published on
+        # every beat, since Windows gives a killed run no chance to.
+        self.resume_after = None
 
     def _still_ours(self):
         """Whether the status file still names this run of this session.
@@ -1533,15 +1574,26 @@ class WatchSlot:
     def beat(self):
         """Push the lease out, from the poll loop."""
         write_status(self.status_path, self.session, os.getpid(),
-                     LIVE_LEASE_SECONDS)
+                     LIVE_LEASE_SECONDS, self.resume_after)
 
-    def hand_back(self, resume_after):
+    def hand_back(self, resume_after, lease_seconds=GAP_GRACE_SECONDS):
         """End this run, leaving the session for the next one."""
         if read_pid(self.pidfile) == os.getpid():
             remove_quietly(self.pidfile)
         if self._still_ours():
             write_status(self.status_path, self.session, None,
-                         GAP_GRACE_SECONDS, resume_after)
+                         lease_seconds, resume_after)
+
+    def suspend(self):
+        """End a run that was killed, leaving its place for --resume.
+
+        With no lease, so the Capture page stops showing a watch: the
+        agent may be gone, rather than about to start it again.
+        """
+        if self.resume_after is None:
+            self.release()
+        else:
+            self.hand_back(self.resume_after, lease_seconds=0)
 
     def release(self, *_args):
         """End the session: drop everything that stands for it."""
@@ -1559,6 +1611,11 @@ def claim_watch_slot(opts, source_dir):
     """
     status_path = os.path.join(source_dir, STATUS_FILE)
     status = read_status(status_path)
+    if opts.resume:
+        opts.after = killed_watch_place(status)
+        if opts.after is None:
+            print("Warning: no killed watch to resume; watching as usual",
+                  file=sys.stderr)
     session = adopted_session(status, opts.after) or iso_now(precise=True)
     # Displace whatever is still running — including a run of the
     # session we just adopted, which means the previous one never
@@ -1572,6 +1629,8 @@ def claim_watch_slot(opts, source_dir):
     # nobody's.
     clear_status_temps(source_dir)
     slot = WatchSlot(source_dir, session)
+    if opts.loop:
+        slot.resume_after = opts.after
     # Pidfile before status file, deliberately: an older --stop reads
     # only the pidfile, so that is the one that must never be missing
     # while we hold the slot.
@@ -1579,8 +1638,13 @@ def claim_watch_slot(opts, source_dir):
         handle.write("%d\n" % os.getpid())
     slot.beat()
 
-    def terminate(*_args):
-        slot.release()
+    def terminate(signum, _frame):
+        # SIGTERM is how a client ends a run that reached its time
+        # limit. SIGINT is somebody pressing Ctrl+C.
+        if signum == signal.SIGTERM:
+            slot.suspend()
+        else:
+            slot.release()
         # 143 = 128 + SIGTERM, the shell's convention, which the skills
         # and their tests already expect from the previous bash version.
         os._exit(143)
@@ -1736,6 +1800,28 @@ def lines_after(lines, cursor):
     return lines[-1:]
 
 
+def read_log_on_entry(log_path):
+    """The (mtime, lines) of the log that a watch starts from.
+
+    A log that isn't there yet is empty. One that can't be read must not
+    be: the captures in it would be lost, then all emitted along with
+    the next one. So keep trying for a while, and then give up loudly.
+
+    mtime first, then the contents: a capture landing between the two
+    reads leaves the stale mtime behind, so the next poll picks it up.
+    The other order would record an mtime that already covers it.
+    """
+    deadline = time.monotonic() + ENTRY_READ_SECONDS
+    while True:
+        mtime = log_mtime(log_path)
+        if mtime is None:
+            return None, []
+        lines = read_lines(log_path, fatal=time.monotonic() > deadline)
+        if lines is not None:
+            return mtime, lines
+        time.sleep(POLL_SECONDS)
+
+
 def watch(opts, emitter, source_dir, log_path):
     # Chrome only creates the source dir on the first download.
     # Watching can legitimately start before that, so create it now (we
@@ -1782,17 +1868,25 @@ def watch(opts, emitter, source_dir, log_path):
 
     # Don't emit the current contents on poll-loop entry — only changes
     # from this point. (--get-latest already handled "current".)
-    #
-    # mtime first, then the contents: a capture landing between the two
-    # reads leaves the stale mtime behind, so the next poll picks it up.
-    # The other order would record an mtime that already covers it.
-    last_mtime = log_mtime(log_path)
-    lines = read_lines(log_path)
+    last_mtime, lines = read_log_on_entry(log_path)
     cursor = lines[-1] if lines else None
 
     if opts.after is not None and catch_up(opts, emitter, log_path, lines):
         hand_back()
         return
+
+    def note_seen(record):
+        """Publish how far this run has got, for --resume.
+
+        Only for a --loop run: a single-shot one says where to go on
+        from when it hands the session back.
+        """
+        stamp = record.get("timestamp") if record is not None else None
+        if slot is not None and opts.loop and stamp is not None:
+            slot.resume_after = stamp
+            slot.beat()
+
+    note_seen(next(filter(None, map(parse_record, reversed(lines))), None))
 
     while True:
         if slot is not None:
@@ -1820,12 +1914,16 @@ def watch(opts, emitter, source_dir, log_path):
 
         current = log_mtime(log_path)
         if current is not None and current != last_mtime:
-            last_mtime = current
             # Every line past the cursor, not just the newest one: a
             # burst of captures can land several between two polls, and
             # log.json is rewritten whole each time, so a poll may first
             # see a file that already grew by more than one record.
             lines = read_lines(log_path)
+            if lines is None:
+                # Leaves last_mtime alone, so the next poll tries again.
+                time.sleep(POLL_SECONDS)
+                continue
+            last_mtime = current
             # An empty log.json (the user emptied it by hand) bumps
             # mtime without producing a new record. Forget the cursor
             # with it: whatever refills the file is all new.
@@ -1845,8 +1943,10 @@ def watch(opts, emitter, source_dir, log_path):
                 # waiting rather than ending on a capture its agent was
                 # told not to see (or one that no longer exists).
                 if skipped_in_watcher(record) or deleted_record(record):
+                    note_seen(record)
                     continue
                 emitter.emit(record, raw=line)
+                note_seen(record)
                 if not opts.loop:
                     # Only a record that parsed can be handed on: its
                     # timestamp is what the next run passes as --after,

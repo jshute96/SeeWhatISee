@@ -1396,20 +1396,121 @@ test.describe('SeeWhatISee.py --watch stop protocol', () => {
     expect(readStatus()).toBeNull();
   });
 
-  test('a --loop watcher never leaves a gap lease behind', async () => {
+  test('a killed --loop watcher leaves its place, but no lease', async () => {
     const watch = startWatch(['--loop', '--directory', tmpDir]);
     await new Promise((r) => setTimeout(r, 500));
-    simulateCapture(tmpDir, 1);
+    const capture = simulateCapture(tmpDir, 1);
     await waitForPattern(watch.output, 'page1', 1);
 
     // It emitted without exiting, so it still holds the slot itself.
+    await expect.poll(() => readStatus()?.resumeAfter).toBe(capture.timestamp);
     expect(readStatus()?.pid).toBe(watch.proc.pid);
-    expect(readStatus()?.resumeAfter).toBeUndefined();
 
     watch.kill();
-    await waitForExit(watch.proc, 3_000);
-    await new Promise((r) => setTimeout(r, 200));
+    expect(await waitForExit(watch.proc, 3_000)).toBe(143);
+    expect(readStatus()).toMatchObject({ pid: null, resumeAfter: capture.timestamp });
+    // Already expired, so the Capture page shows no watch.
+    expect(Date.parse(readStatus()!.expires)).toBeLessThanOrEqual(Date.now());
+  });
+
+  test('--resume emits what was captured since the killed watch, even its first',
+    async () => {
+      // Here before the watch started, so never emitted.
+      simulateCapture(tmpDir, 1);
+      const first = startWatch(['--loop', '--directory', tmpDir]);
+      await expect.poll(() => readStatus()?.resumeAfter).toBeTruthy();
+      const session = readStatus()!.sessionStarted;
+      first.kill();
+      await waitForExit(first.proc, 3_000);
+      simulateCapture(tmpDir, 2);
+
+      const second = startWatch(['--loop', '--resume', '--directory', tmpDir]);
+      try {
+        await waitForPattern(second.output, 'page2', 1);
+        simulateCapture(tmpDir, 3);
+        await waitForPattern(second.output, 'page3', 1);
+        expect(emittedRecords(second.output())).toHaveLength(2);
+        expect(readStatus()?.sessionStarted).toBe(session);
+      } finally {
+        second.kill();
+      }
+    });
+
+  test('--stop after a kill stops the --resume run', async () => {
+    simulateCapture(tmpDir, 1);
+    const first = startWatch(['--loop', '--directory', tmpDir]);
+    await expect.poll(() => readStatus()?.resumeAfter).toBeTruthy();
+    first.kill();
+    await waitForExit(first.proc, 3_000);
+
+    const stop = runAction(['--stop', '--directory', tmpDir]);
+    expect(stop.stdout).toContain('will stop when the agent next runs it');
+    const next = runWatch(['--loop', '--resume', '--directory', tmpDir]);
+    expect(next.exitCode).toBe(0);
+    expect(next.stderr).toContain('Stopping: stop requested');
     expect(readStatus()).toBeNull();
+  });
+
+  test('--resume with nothing to resume watches as usual', async () => {
+    const watch = startWatch(['--loop', '--resume', '--directory', tmpDir]);
+    try {
+      await waitForPattern(watch.output, 'no killed watch to resume', 1);
+      await expect.poll(() => readStatus()?.pid).toBe(watch.proc.pid);
+      simulateCapture(tmpDir, 1);
+      await waitForPattern(watch.output, 'page1', 1);
+    } finally {
+      watch.kill();
+    }
+  });
+
+  test('--resume waits for a log that cannot be read at first', async () => {
+    test.skip(process.platform === 'win32' || process.getuid?.() === 0,
+      'needs file permissions that apply to this user');
+    simulateCapture(tmpDir, 1);
+    const log = path.join(tmpDir, 'log.json');
+    const first = startWatch(['--loop', '--directory', tmpDir]);
+    await expect.poll(() => readStatus()?.resumeAfter).toBeTruthy();
+    first.kill();
+    await waitForExit(first.proc, 3_000);
+    simulateCapture(tmpDir, 2);
+    fs.chmodSync(log, 0o000);
+
+    const second = startWatch(['--loop', '--resume', '--directory', tmpDir]);
+    try {
+      await expect.poll(() => readStatus()?.pid).toBe(second.proc.pid);
+      await new Promise((r) => setTimeout(r, 700));
+      expect(second.output()).toBe('');
+      fs.chmodSync(log, 0o644);
+      await waitForPattern(second.output, 'page2', 1);
+      expect(emittedRecords(second.output())).toHaveLength(1);
+    } finally {
+      second.kill();
+    }
+  });
+
+  test('a log that cannot be read for a moment loses and repeats nothing', async () => {
+    test.skip(process.platform === 'win32' || process.getuid?.() === 0,
+      'needs file permissions that apply to this user');
+    simulateCapture(tmpDir, 1);
+    const log = path.join(tmpDir, 'log.json');
+    const watch = startWatch(['--loop', '--directory', tmpDir]);
+    try {
+      await expect.poll(() => readStatus()?.resumeAfter).toBeTruthy();
+      // Swapped in unreadable, so no poll can read it before the chmod.
+      const next = path.join(tmpDir, 'next.json');
+      fs.copyFileSync(log, next);
+      fs.appendFileSync(next,
+        JSON.stringify({ timestamp: '2030-01-01T00:00:00.000Z', url: 'http://x/page2' }) + '\n');
+      fs.chmodSync(next, 0o000);
+      fs.renameSync(next, log);
+      await new Promise((r) => setTimeout(r, 1_200));
+      expect(emittedRecords(watch.output())).toHaveLength(0);
+      fs.chmodSync(log, 0o644);
+      await waitForPattern(watch.output, 'page2', 1);
+      expect(emittedRecords(watch.output())).toHaveLength(1);
+    } finally {
+      watch.kill();
+    }
   });
 });
 
@@ -1751,6 +1852,42 @@ test.describe('without signals (as on Windows)', () => {
     expect(status()).not.toBeNull();
     expect(run('--stop').stdout).toContain('No watch to stop');
     expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
+  test('--resume goes on from a watch that had no chance to clean up', async () => {
+    const line = (n: number) => JSON.stringify(
+      { timestamp: `2026-04-08T12:00:0${n}.000Z`, url: `http://x/page${n}` }) + '\n';
+    const log = path.join(dir, 'log.json');
+    fs.writeFileSync(log, line(1));
+    const first = await watch('--loop');
+    await expect.poll(() => status()?.resumeAfter).toBeTruthy();
+    // Ending a process on Windows gives it no signal to handle.
+    first.proc.kill('SIGKILL');
+    await waitForExit(first.proc);
+    fs.appendFileSync(log, line(2));
+    const second = await watch('--loop', '--resume');
+    await waitForPattern(second.output, 'page2', 1);
+    expect(second.output()).not.toContain('page1');
+  });
+
+  test('--stop is not lost when the run hands back instead of answering', async () => {
+    const stamp = '2026-04-08T12:00:00.000Z';
+    const file = path.join(dir, '.watch-status.json');
+    const live = {
+      sessionStarted: '2026-04-08T11:00:00.000000Z', pid: 999999, expires: '2099-01-01T00:00:00Z',
+    };
+    fs.writeFileSync(file, JSON.stringify(live));
+    const stop = spawn('python3', [...NO_SIGNALS, '--stop', '--directory', dir], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    running.push(stop);
+    let output = '';
+    stop.stdout!.on('data', (d: Buffer) => { output += d; });
+    await expect.poll(() => fs.existsSync(path.join(dir, 'watch-stop.json'))).toBe(true);
+    fs.writeFileSync(file, JSON.stringify({ ...live, pid: null, resumeAfter: stamp }));
+    await waitForExit(stop);
+    expect(output).toContain('will stop when the agent next runs it');
+    expect(run('--watch', '--after', stamp).exitCode).toBe(3);
   });
 
   test('--stop between two runs stops the next one', async () => {

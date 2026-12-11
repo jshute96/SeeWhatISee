@@ -23,7 +23,7 @@ To look for older captures (the last few, by date or time, by site, or by text),
 
 2. **Process each notification as it arrives.** Each notification carries one JSON record — process it as described in the section below.
 
-3. **When the monitor expires** (it reached its time limit), start it again the same way, without telling the user. Add `--after <timestamp of the last record you received>` to the command, so captures taken in between aren't missed. Leave `--after` out if you haven't received any. Keep doing this until the watch is stopped.
+3. **When the monitor expires** (it reached its time limit), start it again right away without telling the user, adding `--resume` to the command. It continues the same watch, starting with any captures taken in between. Keep doing this until the watch is stopped.
 
 4. **When the monitor reports the script exited by itself:** Tell the user the watcher stopped and do NOT restart. **Exit 0** means it was stopped on request — a `Stopping: ...` line says whether that was a stop request or another watcher taking over. **Non-zero** means it was killed or errored.
 

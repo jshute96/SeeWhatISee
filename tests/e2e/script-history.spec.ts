@@ -988,6 +988,16 @@ test.describe('history.sh wrappers', () => {
     }
   });
 
+  test('other actions are refused without a count or filter', () => {
+    for (const script of [CLAUDE, GENERIC]) {
+      for (const action of ['--get-latest', '--stop', '--watch']) {
+        const result = runWrapper(script, [action, '--directory', tmpDir]);
+        expect(result.exitCode).toBe(2);
+        expect(result.stderr).toContain('pass a count');
+      }
+    }
+  });
+
   test('--copy is refused outside Gemini', () => {
     for (const script of [CLAUDE, GENERIC]) {
       const result = runWrapper(script, ['--limit', '1', '--copy', '--directory', tmpDir]);

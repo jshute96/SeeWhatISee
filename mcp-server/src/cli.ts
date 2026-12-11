@@ -50,7 +50,7 @@ to invoke this binary; the client owns its lifecycle.
 Options:
   --directory DIR   Source dir holding log.json + captures. Overrides
                     .SeeWhatISee config and the default
-                    $HOME/Downloads/SeeWhatISee.
+                    Downloads/SeeWhatISee in your home directory.
   --no-lockfiles    Don't publish this server's watch in the capture
                     directory, so it neither shows on the extension's
                     Capture page nor takes the slot from another

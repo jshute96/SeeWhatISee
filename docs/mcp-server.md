@@ -54,6 +54,7 @@ lifetime.
 - Otherwise, default to `$HOME/Downloads/SeeWhatISee`.
 - `$SNAP_REAL_HOME` overrides `$HOME` if present (same reason as the
   shell script — snap-installed clients mangle `$HOME`).
+- On Windows, the user profile directory is used instead of `$HOME`.
 
 No `--copy-to-dir` equivalent. MCP clients read the absolute paths the
 tools return directly; they don't have the workspace-sandbox limitation

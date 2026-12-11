@@ -5,7 +5,8 @@
 //
 // Source-dir resolution mirrors the shell script: `--directory` startup
 // override, then `.SeeWhatISee` in cwd or $HOME (parsed for `directory=...`),
-// then `$HOME/Downloads/SeeWhatISee`. $SNAP_REAL_HOME overrides $HOME.
+// then `$HOME/Downloads/SeeWhatISee`. $SNAP_REAL_HOME overrides $HOME,
+// and on Windows the user profile directory is used instead of $HOME.
 //
 // See ../docs/mcp-server.md for the full design.
 
@@ -93,8 +94,10 @@ export interface ResolveOpts {
 
 export function resolveSourceDir(opts: ResolveOpts = {}): string {
   if (opts.explicitDir) return opts.explicitDir;
-  const home =
-    opts.homeDir ?? process.env.SNAP_REAL_HOME ?? process.env.HOME ?? os.homedir();
+  // On Windows, Git Bash or a login script can set $HOME to somewhere other
+  // than the profile that holds Chrome's Downloads folder.
+  const envHome = process.platform === 'win32' ? undefined : process.env.HOME;
+  const home = opts.homeDir ?? process.env.SNAP_REAL_HOME ?? envHome ?? os.homedir();
   const cwd = opts.cwd ?? process.cwd();
   for (const candidate of [
     path.join(cwd, '.SeeWhatISee'),

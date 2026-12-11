@@ -58,7 +58,7 @@ function start(shell, script, args, env = {}) {
 const run = (...args) => start(...args).done;
 
 const RECORDS = [
-  { timestamp: '2026-04-01T12:00:00.000Z', title: 'A red panda in R&D' },
+  { timestamp: '2026-04-01T12:00:00.000Z', title: 'A red panda in R&D on /r/aww' },
   {
     timestamp: '2026-04-02T12:00:00.000Z',
     title: 'Party 🎉 日本',
@@ -94,7 +94,7 @@ for (const shell of WINDOWS ? [bash, powershell] : [bash]) {
 
   withDir('history passes on arguments with special characters', async (dir) => {
     const script = path.join(CLAUDE, 'see-what-i-see-history/scripts/history');
-    for (const search of ['red panda', 'R&D']) {
+    for (const search of ['red panda', 'R&D', '/r/aww']) {
       const r = await run(shell, script, ['--search', search, '--directory', dir]);
       assert.equal(r.stderr, '');
       assert.equal(JSON.parse(r.stdout).title, RECORDS[0].title);

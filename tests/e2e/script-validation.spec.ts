@@ -37,6 +37,18 @@ test.describe('SeeWhatISee.py flag-combo validation', () => {
     expect(r.stderr).toContain('--loop only applies with --watch');
   });
 
+  test('--resume errors out where it cannot apply', () => {
+    for (const [args, message] of [
+      [['--get-latest', '--resume'], '--resume only applies with --watch'],
+      [['--watch', '--resume', '--after', '2026-01-01T00:00:00.000Z'], 'mutually exclusive'],
+      [['--watch', '--resume', '--no-lockfiles'], 'cannot be combined with --no-lockfiles'],
+    ] as const) {
+      const r = run([...args]);
+      expect(r.exitCode).toBe(2);
+      expect(r.stderr).toContain(message);
+    }
+  });
+
   test('--get-latest --catch-up-one errors out', () => {
     const r = run(['--get-latest', '--catch-up-one']);
     expect(r.exitCode).toBe(2);

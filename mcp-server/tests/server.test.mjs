@@ -1213,6 +1213,31 @@ test('a restarted server resumes the session its cursor names', async () => {
   }
 });
 
+test('a watch script with the same cursor is taken over, not joined', async () => {
+  const ctx = await setup({ records: [record()] });
+  try {
+    // What a running `--loop` script publishes: the newest capture, which is
+    // also the cursor a client is likely to pass.
+    const cursor = '2026-04-08T20:30:12.345Z';
+    const theirs = '2026-04-08T20:00:00.000000Z';
+    fs.writeFileSync(
+      path.join(ctx.dir, STATUS_FILE),
+      JSON.stringify({
+        sessionStarted: theirs,
+        pid: 999999,
+        expires: new Date(Date.now() + 90_000).toISOString(),
+        resumeAfter: cursor,
+      }) + '\n',
+    );
+    await ctx.client.callTool({ name: 'watch', arguments: { after: cursor } });
+    const taken = readStatus(ctx.dir);
+    assert.equal(taken.kind, 'server');
+    assert.notEqual(taken.sessionStarted, theirs);
+  } finally {
+    await ctx.cleanup();
+  }
+});
+
 test('a stop request ends a watch call and says so', async () => {
   const ctx = await setup({ records: [record()], watchDefaultTimeoutMs: 5_000 });
   try {
