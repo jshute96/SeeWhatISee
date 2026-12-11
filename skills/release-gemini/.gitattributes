@@ -1,0 +1,4 @@
+# Keep LF line endings on every platform. Git for Windows otherwise
+# checks files out with CRLF, which breaks the shell and Python scripts.
+* text=auto eol=lf
+*.cmd text eol=crlf

@@ -37,7 +37,7 @@
     "prompts": "node build-prompts.mjs",
     "prepare": "node build-prompts.mjs && tsc",
     "build": "pnpm run prompts && tsc && node bundle.mjs",
-    "test": "pnpm run prompts && tsc && node --test 'tests/*.test.mjs'",
+    "test": "pnpm run prompts && tsc && node --test \"tests/*.test.mjs\"",
     "prepack": "pnpm run build",
     "prepublishOnly": "pnpm test"
   },

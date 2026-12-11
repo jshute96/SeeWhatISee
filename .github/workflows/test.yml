@@ -1,0 +1,67 @@
+# Runs the same steps as `pnpm test` on Linux, macOS and Windows.
+#
+# Pushes to main and pull requests run it on Linux only. macOS and
+# Windows run only when started manually, until the tests pass there.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      os:
+        description: Platform to test
+        type: choice
+        options: [all, ubuntu-latest, macos-latest, windows-latest]
+        default: all
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        # `inputs.os` is empty except on a manual run.
+        os: ${{ fromJSON(inputs.os == 'all' && '["ubuntu-latest", "macos-latest", "windows-latest"]' || format('["{0}"]', inputs.os || 'ubuntu-latest')) }}
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      # Takes the pnpm version from package.json.
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - name: Install dependencies
+        id: install
+        run: pnpm install --frozen-lockfile
+
+      # Each check runs even if an earlier one failed, so that one run
+      # shows everything broken on a platform.
+      - name: Generated skill files
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm run test:skills
+      - name: Type-check the tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm run typecheck:tests
+      - name: Unit tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm run test:unit
+      - name: MCP server tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm run test:mcp-server
+      - name: Install Chromium
+        id: chromium
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Browser and script tests
+        if: ${{ !cancelled() && steps.chromium.outcome == 'success' }}
+        run: pnpm run test:e2e

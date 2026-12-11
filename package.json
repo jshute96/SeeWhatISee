@@ -18,7 +18,7 @@
     "test:skills": "python3 skills/generate-skills.py",
     "test:e2e": "node scripts/build.mjs && playwright test",
     "test:headed": "playwright test --headed",
-    "test:unit": "node scripts/build.mjs && node --test 'tests/unit/*.test.mjs'",
+    "test:unit": "node scripts/build.mjs && node --test \"tests/unit/*.test.mjs\"",
     "test:mcp-server": "pnpm --filter @see-what-i-see/mcp-server --silent test",
     "test:live": "node scripts/build.mjs && playwright test --config=playwright.config.live.ts",
     "test:live-claude": "node scripts/build.mjs && playwright test --config=playwright.config.live.ts --project=claude",

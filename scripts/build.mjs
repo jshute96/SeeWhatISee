@@ -28,6 +28,9 @@ const root = resolve(__dirname, '..');
 const dist = resolve(root, 'dist');
 const watch = process.argv.includes('--watch');
 const buildStart = new Date();
+// Run tsc with this Node rather than through `pnpm`, which on Windows is
+// a `.cmd` file that Node can't spawn directly.
+const tsc = resolve(root, 'node_modules/typescript/bin/tsc');
 
 // 1. Clean dist/.
 await rm(dist, { recursive: true, force: true });
@@ -141,14 +144,14 @@ if (watch) {
   // Dated 1970: watch output carries on past type errors, so it never
   // counts as an up-to-date build.
   await installManifest(new Date(0));
-  const child = spawn('pnpm', ['exec', 'tsc', '--watch'], { stdio: 'inherit', cwd: root });
+  const child = spawn(process.execPath, [tsc, '--watch'], { stdio: 'inherit', cwd: root });
   const code = await new Promise((res, rej) => {
     child.on('exit', (c) => res(c ?? 0));
     child.on('error', rej);
   });
   process.exit(code);
 } else {
-  const r = spawnSync('pnpm', ['exec', 'tsc'], { stdio: 'inherit', cwd: root });
+  const r = spawnSync(process.execPath, [tsc], { stdio: 'inherit', cwd: root });
   if (r.status !== 0) process.exit(r.status ?? 1);
   await installManifest(buildStart);
 }

@@ -163,6 +163,21 @@ Chrome truncates the coordinates the DevTools protocol hands it, so
   fractional values — don't round those, or the snap assertions stop
   meaning anything.
 
+## GitHub Actions
+
+`.github/workflows/test.yml` runs the same steps as `pnpm test` on
+Linux, macOS and Windows.
+
+- Pushes to `main` and pull requests run it on Linux only.
+- macOS and Windows run only when started manually, from the repo's
+  *Actions* tab or with `gh workflow run test.yml`. That runs all three
+  platforms; add `-f os=windows-latest` (or another) to run just one.
+- The steps after the install all run even if an earlier one fails, so
+  one run shows everything broken on a platform.
+- `tests/unit/skill-wrappers.test.mjs` runs the skill wrappers the way
+  an agent does on each platform: bash (3.2 on macOS, Git Bash on
+  Windows), and PowerShell for the `.cmd` files.
+
 ## Practical devtools-console workflow
 
 - **Open the SW console** via `chrome://extensions` → Service
