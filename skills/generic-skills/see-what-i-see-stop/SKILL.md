@@ -9,6 +9,8 @@ This works for both streaming and polling single-shot watchers.
 
 **Do not read the script.** Just run it, following the instructions below.
 
+On Windows PowerShell, run scripts with Git Bash, not plain `bash`: `& "C:\Program Files\Git\bin\bash.exe" "<script>" <flags>`. If it isn't there, look for Git's folder with `where.exe git`, or tell the user to install [Git for Windows](https://git-scm.com/downloads/win).
+
 ## Steps
 
 1. Run `./scripts/stop.sh` (relative to this skill's directory).

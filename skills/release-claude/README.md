@@ -40,6 +40,12 @@ Add the marketplace and install the plugin:
 /plugin install see-what-i-see@see-what-i-see-marketplace
 ```
 
+### Requirements
+
+- Python 3. On a Mac, `xcode-select --install` includes it. On Windows,
+  install it from [python.org](https://www.python.org/downloads/).
+- On Windows, [Git for Windows](https://git-scm.com/downloads/win).
+
 ### Avoiding permission prompts (Optional)
 
 `/see-what-i-see-watch` triggers a permission prompt when it reads screenshot files after a background notification.

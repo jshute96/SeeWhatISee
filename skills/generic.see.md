@@ -13,6 +13,8 @@ To look for older captures (the last few, by date or time, by site, or by text),
 
 **Do not read the script.** Just run it, following the instructions below.
 
+[[windows-script.template.md]]
+
 ## Steps
 
 1. Run `./scripts/get-latest.sh` (relative to this skill's directory) and parse its JSON output.

@@ -18,6 +18,13 @@ One-line descriptions of every source file, grouped by directory.
 | `playwright.config.ts` | Playwright test runner config (default e2e suite) |
 | `playwright.config.live.ts` | Playwright config for the live-provider suite (Claude / Gemini / ChatGPT / Google) — opt-in only |
 | `.gitignore` | Git ignore rules |
+| `.gitattributes` | Keeps LF line endings on every platform |
+
+## GitHub Actions (`.github/`)
+
+| File | Description |
+|------|-------------|
+| `.github/workflows/test.yml` | Runs the test suite: Linux on each push and pull request, macOS and Windows manually |
 
 ## Local Claude Config (`.claude/`)
 
@@ -54,6 +61,8 @@ bundle dir is generated from them, except the bundle's own manifest.
 | `skills/json-record.template.md` | Shell-skill record block: includes `record-common.template.md` then the filename-based artifact tail |
 | `skills/mcp-record.template.md` | MCP-prompt record block: includes `record-common.template.md` then the `resource_link` artifact tail |
 | `skills/history-usage.template.md` | Shared block on searching the capture history — flags, and the list / narrow / act phases |
+| `skills/windows-script.template.md` | Shared block on running the wrappers through Git Bash from PowerShell |
+| `skills/windows-script.claude.template.md` | Claude's version, for its `Bash` tool |
 | `skills/process.template.md` | Shared block on how to process a capture record (used by both shell and MCP skills) |
 | `skills/claude.see.md` | Claude's `see-what-i-see` — reads the latest capture in place |
 | `skills/claude.watch.md` | Claude's `see-what-i-see-watch` — streaming watcher driven by the `Monitor` tool |
@@ -86,18 +95,19 @@ bundle dir is generated from them, except the bundle's own manifest.
 Canonical wrapper scripts, propagated verbatim into the bundles by
 `skills/generate-skills.py`. Edit these, never the copies under a bundle dir.
 A `.gemini.` in the name means only Gemini uses it — those can't be shared
-because they compute Gemini's workspace tmp dir and pass `--copy-to-dir`.
+because they pass `--gemini` and `--copy`.
 
 | File | Description |
 |------|-------------|
-| `skills/wrappers/get-latest.sh` | `exec`s sibling `SeeWhatISee.py --get-latest` |
-| `skills/wrappers/stop.sh` | `exec`s `SeeWhatISee.py --stop` |
-| `skills/wrappers/watch.sh` | `exec`s `SeeWhatISee.py --watch --loop` — streaming watcher |
-| `skills/wrappers/watch-once.sh` | `exec`s `SeeWhatISee.py --watch --catch-up-one` — one record per run |
+| `skills/wrappers/SeeWhatISee.sh` | Finds Python 3 and runs the `SeeWhatISee.py` beside it; every other wrapper goes through it |
+| `skills/wrappers/get-latest.sh` | Runs `SeeWhatISee.py --get-latest` |
+| `skills/wrappers/stop.sh` | Runs `SeeWhatISee.py --stop` |
+| `skills/wrappers/watch.sh` | Runs `SeeWhatISee.py --watch --loop` — streaming watcher |
+| `skills/wrappers/watch-once.sh` | Runs `SeeWhatISee.py --watch --catch-up-one` — one record per run |
 | `skills/wrappers/history.sh` | Forwards history flags to `SeeWhatISee.py`; refuses a run with no count or filter |
-| `skills/wrappers/copy-last-snapshot.gemini.sh` | Computes the Gemini workspace tmp dir then `exec`s `SeeWhatISee.py --get-latest --copy-to-dir <dir>` |
-| `skills/wrappers/watch-and-copy.gemini.sh` | `exec`s `SeeWhatISee.py --watch --catch-up-one --copy-to-dir <dir>` (one record per invocation) |
-| `skills/wrappers/history.gemini.sh` | Gemini's history wrapper — turns `--copy` into `--copy-to-dir <workspace tmp dir>`, refuses a run with no count or filter |
+| `skills/wrappers/copy-last-snapshot.gemini.sh` | Runs `SeeWhatISee.py --gemini --get-latest --copy` — copies files to where Gemini can read them |
+| `skills/wrappers/watch-and-copy.gemini.sh` | Runs `SeeWhatISee.py --gemini --watch --catch-up-one --copy` (one record per invocation) |
+| `skills/wrappers/history.gemini.sh` | Does the same as `history.sh`, and passes `--gemini` so that `--copy` is accepted |
 | `skills/wrappers/xtract-copy-last-snapshot.gemini.sh` | `exec`s the sibling `see-what-i-see` skill's `copy-last-snapshot.sh` so the xtract alias shares one implementation |
 
 ## Release Images (`skills/release-<client>/`)
@@ -121,6 +131,7 @@ The hand-written files each image carries alongside its skill bundle:
 | `skills/release-*/README.md` | The release repo's user-facing README — install and usage for that client |
 | `skills/release-*/LICENSE` | MIT license text, same in every image |
 | `skills/release-*/.gitignore` | The release repo's ignore rules (not the dev repo's) |
+| `skills/release-*/.gitattributes` | The release repo's line endings, same in every image |
 | `skills/release-*/AGENTS.md` | Release-repo agent notes — it's a mirror, don't edit there, file issues upstream, plus that client's specifics |
 | `skills/release-*/CLAUDE.md` | Symlink to that image's `AGENTS.md` — Claude Code doesn't read `AGENTS.md`, other agents do |
 | `skills/release-claude/.claude/settings.json` | Release repo's local-dev shim — bypasses the installed plugin, allows the skill scripts |
@@ -394,6 +405,7 @@ Own `package.json` (pnpm workspace), bundled to a single
 | `tests/unit/log-reconcile.test.mjs` | Unit tests for reading `log.json` back, deleted-vs-unreadable via the directory listing, the unknown-directory first write, the verbatim append, and the failure messages |
 | `tests/unit/log-record-prune.test.mjs` | Unit tests for erasing the `log.json` download records older than the write that just landed |
 | `tests/unit/log-history-files.test.mjs` | Unit tests for the flush into `history-*.json` files — which records move, how the files are named, the index update, tombstones kept, and reading them back |
+| `tests/unit/skill-wrappers.test.mjs` | Runs the skill wrappers through bash, and on Windows also from PowerShell |
 | `tests/unit/tooltip.test.mjs` | Unit tests for `src/background/tooltip.ts` — `expandFragment`, `combineFragments`, `buildRow`, `saveDefaultsMenuTitle`, full `buildTooltip` |
 | `tests/unit/menu-hint.test.mjs` | Unit tests for `src/background/menu-hint.ts` — `rowScope`, `buildRowGroup`, `buildMenuHint`, plus a sentinel-pin grep against `default-action.ts` |
 | `tests/unit/shrink.test.mjs` | Unit tests for `src/shrink.ts` — solid bg / h-line / gradient / noise tolerance / wall collapse / clamp / patterned interior |

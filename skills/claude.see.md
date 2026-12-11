@@ -12,6 +12,8 @@ To look for older captures (the last few, by date or time, by site, or by text),
 
 **If you get any failures, just report them. Don't try to find other solutions.**
 
+[[windows-script.claude.template.md]]
+
 ## Steps
 
 1. Run `${CLAUDE_SKILL_DIR}/scripts/get-latest.sh` and parse its JSON output.

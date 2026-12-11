@@ -14,6 +14,8 @@ To look for older captures (the last few, by date or time, by site, or by text),
 
 **Do not read the script.** Just run it, following the instructions below.
 
+On Windows PowerShell, run scripts with Git Bash, not plain `bash`: `& "C:\Program Files\Git\bin\bash.exe" "<script>" <flags>`. If it isn't there, look for Git's folder with `where.exe git`, or tell the user to install [Git for Windows](https://git-scm.com/downloads/win).
+
 1. Read this JSON object:
 !{./scripts/copy-last-snapshot.sh}
 

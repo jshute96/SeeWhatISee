@@ -81,17 +81,23 @@ PAIRS = [
     ("SeeWhatISee.py",   "skills/release-gemini/skills/see-what-i-see/scripts/SeeWhatISee.py",    "verbatim"),
     ("SeeWhatISee.py",   "skills/generic-skills/see-what-i-see/scripts/SeeWhatISee.py",       "verbatim"),
     ("SeeWhatISee.py",   "skills/release-antigravity/skills/see-what-i-see/scripts/SeeWhatISee.py", "verbatim"),
+    # The launcher that finds Python and runs the backend beside it. Every
+    # wrapper below goes through it.
+    ("wrappers/SeeWhatISee.sh", "skills/release-claude/plugin/skills/see-what-i-see/scripts/SeeWhatISee.sh", "verbatim"),
+    ("wrappers/SeeWhatISee.sh", "skills/release-gemini/skills/see-what-i-see/scripts/SeeWhatISee.sh", "verbatim"),
+    ("wrappers/SeeWhatISee.sh", "skills/generic-skills/see-what-i-see/scripts/SeeWhatISee.sh", "verbatim"),
+    ("wrappers/SeeWhatISee.sh", "skills/release-antigravity/skills/see-what-i-see/scripts/SeeWhatISee.sh", "verbatim"),
     # Wrapper scripts. Every bundle that can use a wrapper unchanged gets
     # a verbatim copy from skills/wrappers/, so the one implementation is
     # the only thing to edit. The bodies were identical across bundles
     # already; only the comments had drifted apart, so the shared copies
     # are worded client-neutrally.
     #
-    # Gemini's wrappers can't be shared — they compute the workspace tmp
-    # dir and pass --copy-to-dir, which no other client needs — but they
-    # live in skills/wrappers/ too, named *.gemini.sh, so that every
-    # wrapper under a bundle dir is a generated copy and none is edited
-    # in place. Gemini shares only stop.sh with the others.
+    # Gemini's wrappers can't be shared, since they pass --gemini and
+    # --copy, which no other client needs. They live in skills/wrappers/
+    # too, named *.gemini.sh, so that every wrapper under a bundle dir is
+    # a generated copy and none is edited in place. Gemini shares only
+    # the stop wrapper with the others.
     ("wrappers/get-latest.sh",  "skills/release-claude/plugin/skills/see-what-i-see/scripts/get-latest.sh",      "verbatim"),
     ("wrappers/get-latest.sh",  "skills/generic-skills/see-what-i-see/scripts/get-latest.sh",            "verbatim"),
     ("wrappers/get-latest.sh",  "skills/release-antigravity/skills/see-what-i-see/scripts/get-latest.sh", "verbatim"),
@@ -113,6 +119,15 @@ PAIRS = [
                                               "skills/release-gemini/skills/see-what-i-see-xtract/scripts/copy-last-snapshot.sh", "verbatim"),
 ]
 
+
+def read_exact(path: Path) -> str:
+    """Read a file as UTF-8 with its line endings as they are.
+
+    The defaults on Windows are a legacy encoding and CRLF translation.
+    """
+    return path.read_bytes().decode("utf-8")
+
+
 PLACEHOLDER_RE = re.compile(r"\[\[([^\[\]]+)\]\]")
 
 
@@ -131,7 +146,7 @@ def expand(src_dir: Path, text: str, stack: tuple = ()) -> str:
         path = src_dir / name
         if not path.is_file():
             raise RuntimeError(f"missing template: {path}")
-        inner = path.read_text()
+        inner = read_exact(path)
         if inner.endswith("\n"):
             inner = inner[:-1]
         return expand(src_dir, inner, stack + (name,))
@@ -180,12 +195,12 @@ def main(argv: list[str]) -> int:
         # source code can legitimately contain `[[ ... ]]` sequences
         # that would otherwise be misinterpreted as template includes.
         if transform == "verbatim":
-            generated = src_path.read_text()
+            generated = read_exact(src_path)
         elif transform is None:
-            generated = expand(src_dir, src_path.read_text())
+            generated = expand(src_dir, read_exact(src_path))
         else:
             raise RuntimeError(f"unknown transform: {transform!r}")
-        current = target_path.read_text() if target_path.is_file() else None
+        current = read_exact(target_path) if target_path.is_file() else None
         matches = current == generated
 
         if update:
@@ -193,7 +208,7 @@ def main(argv: list[str]) -> int:
                 print(f"  unchanged  {target_rel}")
             else:
                 target_path.parent.mkdir(parents=True, exist_ok=True)
-                target_path.write_text(generated)
+                target_path.write_bytes(generated.encode("utf-8"))
                 # Preserve the source file's mode bits — matters for the
                 # SeeWhatISee.py propagation (exec bit) and is harmless for
                 # markdown targets, which inherit 0644 either way.

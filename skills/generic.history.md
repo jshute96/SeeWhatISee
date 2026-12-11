@@ -11,6 +11,8 @@ Unlike `see-what-i-see`, this doesn't need the user to have just clicked the ext
 
 **Do not read the script.** Just run it, following the instructions below.
 
+[[windows-script.template.md]]
+
 ## Running it
 
 `./scripts/history.sh [FLAGS]` (relative to this skill's directory)

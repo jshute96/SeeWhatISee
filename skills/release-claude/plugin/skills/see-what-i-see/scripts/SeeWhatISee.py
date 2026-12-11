@@ -36,7 +36,7 @@ pidfile) is the same regardless of action:
   else $HOME/.SeeWhatISee same.
   else default            $HOME/Downloads/SeeWhatISee.
 $SNAP_REAL_HOME is used instead of $HOME if set (snap installs of
-Gemini CLI mangle $HOME).
+Gemini CLI mangle $HOME). On Windows the home dir is %USERPROFILE%.
 
 Output: each emitted record is the log.json record re-serialized with
 filenames rewritten to absolute paths pointing into the source dir
@@ -52,7 +52,7 @@ wrote into ~/Downloads/SeeWhatISee.
 This script uses only the Python standard library, so installing a
 skill bundle is just copying its files.
 
-Wrappers under each skill customized for each AI tool just `exec` this
+Wrappers under each skill customized for each AI tool just run this
 script with the right defaults.
 See skills/*/skills/*/scripts/*.sh for the wrappers.
 """
@@ -135,8 +135,15 @@ EXIT_STOPPED = 3
 # the process, so a watcher from an older bundle — which installs no
 # handler — still dies. See docs/watch-protocol.md for the rest of the
 # reasoning.
-STOP_SIGNAL = signal.SIGUSR1
-TAKEOVER_SIGNAL = signal.SIGUSR2
+#
+# Windows has neither, and `os.kill` there terminates the process for
+# nearly any signal number, so it can't be used even to check that a pid
+# exists. Without them, watchers are asked to exit through files only:
+# `watch-stop.json` for a stop, and overwriting the status file for a
+# takeover. See docs/watch-protocol.md -> "Without signals".
+HAVE_SIGNALS = hasattr(signal, "SIGUSR1")
+STOP_SIGNAL = signal.SIGUSR1 if HAVE_SIGNALS else None
+TAKEOVER_SIGNAL = signal.SIGUSR2 if HAVE_SIGNALS else None
 
 USAGE = """\
 Usage: SeeWhatISee.py [ACTIONS] [OPTIONS]
@@ -195,6 +202,12 @@ General options:
                        file contents after the JSON line.
   --help               Show this help and exit.
 
+Options set by the skill wrapper scripts:
+  --history            Fail if no action, count or filter is given, rather
+                       than defaulting to --get-latest.
+  --gemini             Accept --copy, which is --copy-to-dir with the
+                       directory Gemini CLI can read for this workspace.
+
 Options for --watch:
   --no-lockfiles       Skip the files in $SOURCE_DIR that keep one watcher
                        running at a time and let other tools stop it
@@ -245,6 +258,8 @@ class Options:
         self.catch_up_one = False
         self.print_selection = False
         self.list_unlinked = False
+        self.history = False
+        self.gemini = False
 
 
 def parse_args(argv):
@@ -314,6 +329,12 @@ def parse_args(argv):
             opts.catch_up_one = True
         elif arg == "--print_selection":
             opts.print_selection = True
+        elif arg == "--history":
+            opts.history = True
+        elif arg == "--gemini":
+            opts.gemini = True
+        elif arg == "--copy" and opts.gemini:
+            opts.copy_to_dir = gemini_copy_dir()
         else:
             print("Unknown option: %s" % given, file=sys.stderr)
             print(USAGE, end="", file=sys.stderr)
@@ -323,6 +344,12 @@ def parse_args(argv):
             die("Error: %s takes no value" % arg, 2)
 
     if not any_action:
+        # A history run that lost its flags would otherwise describe the
+        # newest capture, quietly answering a different question.
+        if opts.history:
+            die("Error: pass a count (--limit N / --all) or a filter "
+                "(--search / --filter_site / --filter_time). "
+                "--help lists them.", 2)
         opts.get_latest = True
 
     # The filters narrow a history listing, so on their own they mean
@@ -399,6 +426,44 @@ def validate(opts):
 # ---------------------------------------------------------------------------
 
 
+def home_dir():
+    """The user's home directory.
+
+    $HOME is ignored on Windows: it's usually unset, and where Git Bash
+    or a company login script sets it, it can be somewhere other than
+    the profile holding Chrome's Downloads folder.
+    """
+    if os.name != "nt" and os.environ.get("HOME"):
+        return os.environ["HOME"]
+    return os.path.expanduser("~")
+
+
+def gemini_copy_dir():
+    """Where --copy puts files: a directory Gemini CLI can read.
+
+    Gemini restricts file reads to a tmp dir named for the workspace, so
+    it can't read captures where the extension saves them. $TARGET_DIR
+    overrides that tmp dir (used by tests).
+    """
+    target = os.environ.get("TARGET_DIR")
+    if not target:
+        # $PWD keeps the name the user knows a symlinked workspace by,
+        # where getcwd() resolves it. It can be missing or stale.
+        cwd = os.getcwd()
+        pwd = os.environ.get("PWD")
+        try:
+            if pwd and os.path.samefile(pwd, cwd):
+                cwd = pwd
+        except OSError:
+            pass
+        # Gemini's own naming: `.` -> `-`, then lowercase.
+        workspace = os.path.basename(cwd).replace(".", "-").lower()
+        # Deliberately not $SNAP_REAL_HOME: this dir is wherever Gemini's
+        # own view of the home dir puts it.
+        target = os.path.join(home_dir(), ".gemini", "tmp", workspace)
+    return os.path.join(target, "SeeWhatISee")
+
+
 def parse_config(path):
     """Return the `directory=` value from a .SeeWhatISee file, or None.
 
@@ -406,7 +471,8 @@ def parse_config(path):
     config file the user wrote by hand should say so.
     """
     directory = None
-    with open(path, encoding="utf-8") as handle:
+    # utf-8-sig skips the byte order mark some Windows editors add.
+    with open(path, encoding="utf-8-sig") as handle:
         for line_no, raw in enumerate(handle, start=1):
             line = raw.strip()
             if not line or line.startswith("#"):
@@ -429,7 +495,7 @@ def resolve_dir(opts):
         return opts.directory
     # Snap-installed Gemini CLI mangles $HOME, so honor its escape hatch
     # for the paths we *default* off the home dir.
-    home = os.environ.get("SNAP_REAL_HOME") or os.environ.get("HOME", "")
+    home = os.environ.get("SNAP_REAL_HOME") or home_dir()
     for candidate in (".SeeWhatISee", os.path.join(home, ".SeeWhatISee")):
         if os.path.isfile(candidate):
             directory = parse_config(candidate)
@@ -501,7 +567,7 @@ class Emitter:
             name = self._artifact_name(record, key)
             # The extension always writes bare names; absolute means we
             # already rewrote it on a previous pass — don't re-copy.
-            if not name or name.startswith("/"):
+            if not name or os.path.isabs(name):
                 continue
             source = os.path.join(self.source_dir, name)
             if os.path.isfile(source):
@@ -510,7 +576,7 @@ class Emitter:
     def _absolutize(self, record):
         for key in ARTIFACT_KEYS:
             name = self._artifact_name(record, key)
-            if name and not name.startswith("/"):
+            if name and not os.path.isabs(name):
                 record[key]["filename"] = os.path.join(self.out_dir, name)
 
     def _print_selection(self, record):
@@ -1000,9 +1066,25 @@ def list_unlinked_files(source_dir, log_path):
 # ---------------------------------------------------------------------------
 
 
+def retry_if_busy(operation):
+    """Run a file operation, retrying briefly if the file is in use.
+
+    Windows refuses to replace or delete a file while another process
+    has it open, and the extension and the MCP server read these files
+    at any moment. Elsewhere a PermissionError won't pass, so it's
+    raised at once.
+    """
+    for _ in range(10 if os.name == "nt" else 0):
+        try:
+            return operation()
+        except PermissionError:
+            time.sleep(0.02)
+    return operation()
+
+
 def remove_quietly(path):
     try:
-        os.remove(path)
+        retry_if_busy(lambda: os.remove(path))
     except OSError:
         pass
 
@@ -1029,7 +1111,13 @@ def read_pid(pidfile):
 
 
 def pid_alive(pid):
-    """Whether a process with this pid exists. Signal 0 only checks."""
+    """Whether a process with this pid exists. Signal 0 only checks.
+
+    Always False without signals, where nothing can be done to a pid
+    anyway; whether a watch is live is decided by its lease instead.
+    """
+    if not HAVE_SIGNALS:
+        return False
     try:
         os.kill(pid, 0)
         return True
@@ -1169,7 +1257,7 @@ def write_status(status_path, session, pid, lease_seconds, resume_after=None,
         with open(tmp, "w", encoding="utf-8") as handle:
             json.dump(payload, handle)
             handle.write("\n")
-        os.replace(tmp, status_path)
+        retry_if_busy(lambda: os.replace(tmp, status_path))
     except OSError:
         remove_quietly(tmp)
 
@@ -1295,6 +1383,15 @@ def stop_watcher(source_dir, queue=True):
             # that isn't its own, and lets go.
             return STOP_ASKED
         return stop_server(source_dir, status)
+    if (not HAVE_SIGNALS and status is not None
+            and valid_pid(status.get("pid")) is not None
+            and not iso_past(status.get("expires"))):
+        # A run in flight that can't be signalled. Taking the slot stops
+        # it when we go on to watch; otherwise ask it by file.
+        if not queue or ask_by_file(source_dir, status):
+            return STOP_SIGNALLED
+        # Nobody answered, so the run died without cleaning up and its
+        # lease hasn't run out yet. Fall through to clear its files.
     pid = watcher_pid(source_dir)
     if pid is not None and pid_alive(pid):
         kill_pid(pid, STOP_SIGNAL)
@@ -1335,6 +1432,25 @@ def stop_watcher(source_dir, queue=True):
     return STOP_NOTHING
 
 
+def ask_by_file(source_dir, status):
+    """Write a stop request for the session in `status`, and wait for it.
+
+    True once the session's record has cleared, or False if nobody
+    answered in time.
+    """
+    status_path = os.path.join(source_dir, STATUS_FILE)
+    session = status["sessionStarted"]
+    write_stop_request(os.path.join(source_dir, STOP_FILE), session,
+                       status.get("pid"))
+    deadline = time.monotonic() + 2.0
+    while time.monotonic() < deadline:
+        current = read_status(status_path)
+        if current is None or current.get("sessionStarted") != session:
+            return True
+        time.sleep(0.1)
+    return False
+
+
 def stop_server(source_dir, status):
     """Stop a watch a long-lived server holds, by asking for it.
 
@@ -1343,22 +1459,15 @@ def stop_server(source_dir, status):
     clearing, not the process dying. (And the signal we would send is
     the one Node reserves to start its inspector.)
     """
-    status_path = os.path.join(source_dir, STATUS_FILE)
-    stop_path = os.path.join(source_dir, STOP_FILE)
-    session = status["sessionStarted"]
-    write_stop_request(stop_path, session, status.get("pid"))
-    deadline = time.monotonic() + 2.0
-    while time.monotonic() < deadline:
-        current = read_status(status_path)
-        if current is None or current.get("sessionStarted") != session:
-            return STOP_ASKED
-        time.sleep(0.1)
+    if ask_by_file(source_dir, status):
+        return STOP_ASKED
     # Nobody was in flight to answer, so the request waits for the
     # session's next run. Expire the lease meanwhile, so the Capture
     # page stops showing a watch now rather than when it would have
     # run out; the record itself stays, since it is what lets that run
     # recognize the request as its own.
-    write_status(status_path, session, None, 0, status.get("resumeAfter"),
+    write_status(os.path.join(source_dir, STATUS_FILE),
+                 status["sessionStarted"], None, 0, status.get("resumeAfter"),
                  kind=SERVER_KIND)
     return STOP_QUEUED
 
@@ -1407,6 +1516,19 @@ class WatchSlot:
         return (status is not None
                 and status.get("sessionStarted") == self.session
                 and valid_pid(status.get("pid")) == os.getpid())
+
+    def displaced(self):
+        """Whether the status file names another run that took the slot.
+
+        A missing or unreadable file isn't a takeover: the next `beat`
+        writes it again.
+        """
+        status = read_status(self.status_path)
+        if status is None:
+            return False
+        pid = valid_pid(status.get("pid"))
+        return (status["sessionStarted"] != self.session
+                or (pid is not None and pid != os.getpid()))
 
     def beat(self):
         """Push the lease out, from the poll loop."""
@@ -1482,8 +1604,9 @@ def claim_watch_slot(opts, source_dir):
     atexit.register(slot.release)
     signal.signal(signal.SIGTERM, terminate)
     signal.signal(signal.SIGINT, terminate)
-    signal.signal(STOP_SIGNAL, requested_stop)
-    signal.signal(TAKEOVER_SIGNAL, requested_stop)
+    if HAVE_SIGNALS:
+        signal.signal(STOP_SIGNAL, requested_stop)
+        signal.signal(TAKEOVER_SIGNAL, requested_stop)
     return slot
 
 
@@ -1630,8 +1753,7 @@ def watch(opts, emitter, source_dir, log_path):
     last_beat = time.monotonic()
 
     def stopped(reason):
-        """Answer a stop request: the session ends here."""
-        remove_quietly(stop_path)
+        """End the watch because someone asked: a stop, or a takeover."""
         slot.release()
         # On stderr, not stdout: stdout is the record stream.
         print("Stopping: %s" % reason, file=sys.stderr)
@@ -1652,10 +1774,11 @@ def watch(opts, emitter, source_dir, log_path):
     # capture; the second is swept, including one naming no session at
     # all, which nobody can ever act on.
     if slot is not None:
-        if stop_request_session(stop_path) == slot.session:
+        requested = stop_request_session(stop_path) == slot.session
+        remove_quietly(stop_path)
+        if requested:
             stopped("stop requested from the extension")
             return
-        remove_quietly(stop_path)
 
     # Don't emit the current contents on poll-loop entry — only changes
     # from this point. (--get-latest already handled "current".)
@@ -1676,8 +1799,15 @@ def watch(opts, emitter, source_dir, log_path):
             stop_target = stop_request_session(stop_path)
             if stop_target == slot.session:
                 # The Capture page's Stop button, or a `--stop` that
-                # found this session between runs.
+                # found this session between runs or can't signal.
+                remove_quietly(stop_path)
                 stopped("stop requested from the extension")
+                return
+            # Only where a new watcher can't signal us. Checked before
+            # clearing a leftover request, which could be aimed at the
+            # new watcher.
+            if not HAVE_SIGNALS and slot.displaced():
+                stopped("replaced by a new watcher")
                 return
             if stop_target is not None:
                 # A leftover aimed at a watch that is over. Nobody else
@@ -1762,6 +1892,10 @@ def main(argv):
     # stdout line into its own notification), so a record held in a
     # buffer until exit is a record the agent never sees.
     sys.stdout.reconfigure(line_buffering=True)
+    # Output to a pipe on Windows defaults to a legacy code page, which
+    # can't hold every character a page title can.
+    if sys.stdout.encoding.lower().replace("-", "") != "utf8":
+        sys.stdout.reconfigure(encoding="utf-8")
 
     opts = parse_args(argv)
     source_dir = resolve_dir(opts)

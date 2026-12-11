@@ -128,6 +128,29 @@ test.describe('SeeWhatISee.py --get-latest', () => {
     expect(parsed.timestamp).toBe('2026-04-09T12:00:00.001Z');
   });
 
+  test('writes UTF-8 whatever the default output encoding is', () => {
+    // Windows pipes default to a code page with no emoji or Japanese.
+    const title = 'Party 🎉 日本';
+    writeLog(tmpDir, [{ timestamp: '2026-04-09T12:00:00.000Z', title }]);
+    const r = spawnSync(SCRIPT, ['--directory', tmpDir], {
+      encoding: 'utf8',
+      env: { ...process.env, PYTHONIOENCODING: 'cp1252' },
+    });
+    expect(r.stderr).toBe('');
+    expect(JSON.parse(r.stdout).title).toBe(title);
+  });
+
+  test('reads a .SeeWhatISee file that starts with a byte order mark', () => {
+    // Some Windows editors add one.
+    writeLog(tmpDir, [{ timestamp: '2026-04-09T12:00:00.000Z' }]);
+    const cwd = path.join(tmpDir, 'project');
+    fs.mkdirSync(cwd);
+    fs.writeFileSync(path.join(cwd, '.SeeWhatISee'), `\ufeffdirectory=${tmpDir}\n`);
+    const r = run([], { cwd });
+    expect(r.stderr).toBe('');
+    expect(r.exitCode).toBe(0);
+  });
+
   test('errors when log.json does not exist', () => {
     const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'swis-empty-'));
     const r = run(['--directory', emptyDir]);

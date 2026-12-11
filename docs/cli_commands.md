@@ -40,7 +40,7 @@ field on the record. See
 ### Claude Code
 
 - Backed by `skills/release-claude/plugin/skills/see-what-i-see/scripts/get-latest.sh`,
-  a thin wrapper that `exec`s `SeeWhatISee.py --get-latest`.
+  a thin wrapper that runs `SeeWhatISee.py --get-latest`.
 - The unified script takes the last record in `log.json` and
   rewrites the `screenshot` / `contents` / `selection` filenames to
   absolute paths under `$DIR`.
@@ -50,8 +50,9 @@ field on the record. See
 ### Gemini CLI
 
 - Backed by `skills/release-gemini/skills/see-what-i-see/scripts/copy-last-snapshot.sh`,
-  a wrapper that computes the workspace-specific tmp dir and `exec`s
-  `SeeWhatISee.py --get-latest --copy-to-dir <tmp>`.
+  a thin wrapper that runs `SeeWhatISee.py --gemini --get-latest --copy`.
+- `--gemini` enables `--copy`, which is `--copy-to-dir` with the
+  workspace-specific tmp dir (`gemini_copy_dir()`).
 - `--copy-to-dir` triggers the unified script to copy referenced
   files from the source dir into the tmp dir before emitting, so
   the rewritten paths point into `$TARGET_DIR` (where Gemini can
@@ -67,7 +68,7 @@ field on the record. See
 ### Antigravity
 
 - Backed by `skills/release-antigravity/skills/see-what-i-see/scripts/get-latest.sh`,
-  a thin wrapper that `exec`s `SeeWhatISee.py --get-latest` — the same
+  a thin wrapper that runs `SeeWhatISee.py --get-latest` — the same
   in-place form Claude uses.
 - Antigravity reads the referenced files at their real paths under
   `$DIR`, so no copy step is needed. See
@@ -85,9 +86,9 @@ field on the record. See
   agent was processing the previous one: each iteration passes the
   just-processed record's `timestamp` as `--after <ts>` on the next
   invocation, which checks `log.json` for unseen records before
-  blocking. Claude's `Monitor`-backed watcher doesn't relaunch
-  per-event so it doesn't need `--after` — the underlying
-  `--loop` keeps streaming every new record without gaps.
+  blocking. Claude's `Monitor`-backed watcher streams records without
+  relaunching for each one, and needs `--after` only when the monitor
+  reaches its time limit and is started again.
 - **`--after` is a cursor, not a time comparison.** It locates the
   record carrying that exact `timestamp` and emits whatever follows
   it in log order.
@@ -126,16 +127,20 @@ field on the record. See
     because it passes `--after <last ts>`. A bare re-invocation re-seeds
     the cursor from the log's last line and skips the middle.
 
-### Claude Code (Monitor + persistent loop)
+### Claude Code (Monitor + streaming loop)
 
 - Backed by `skills/release-claude/plugin/skills/see-what-i-see-watch/scripts/watch.sh`,
-  a thin wrapper that `exec`s `SeeWhatISee.py --watch --loop`.
+  a thin wrapper that runs `SeeWhatISee.py --watch --loop`.
 - Claude Code's `Monitor` tool runs a long-lived process and
   delivers each stdout line as its own notification. The skill
-  launches `watch.sh` via `Monitor` with `persistent: true`; the
-  `--loop` flag keeps `SeeWhatISee.py` emitting one JSON record
-  per capture without exiting, so the agent gets a notification
-  per capture without relaunching the watcher.
+  launches `watch.sh` via `Monitor`; the `--loop` flag keeps
+  `SeeWhatISee.py` emitting one JSON record per capture without
+  exiting, so the agent gets a notification per capture without
+  relaunching the watcher.
+- `Monitor` ends every command after at most 30 minutes and notifies the
+  agent. The skill tells it to start the watcher again with
+  `--after <last timestamp>`, which first emits any captures taken in
+  between.
 - The watcher publishes `.watch-status.json` (and the deprecated
   `.watch.pid`) so a second invocation takes the slot from the first.
   `/see-what-i-see-stop` runs the
@@ -151,8 +156,8 @@ field on the record. See
 ### Gemini CLI (foreground loop)
 
 - Backed by `skills/release-gemini/skills/see-what-i-see-watch/scripts/watch-and-copy.sh`,
-  a wrapper that computes the workspace tmp dir and `exec`s
-  `SeeWhatISee.py --watch --catch-up-one --copy-to-dir <tmp>`.
+  a thin wrapper that runs
+  `SeeWhatISee.py --gemini --watch --catch-up-one --copy`.
 - Gemini CLI has no async background worker with a completion
   callback, so the loop is built agent-side: each iteration runs
   `watch-and-copy.sh` synchronously, which blocks until there's
@@ -405,15 +410,15 @@ step 1 are still in context, so nothing else has a reason to ask again.
 
 `SeeWhatISee.py` falls back to `--get-latest` when no action flag is
 given, so a history invocation that lost its flags would quietly
-describe the newest capture instead of failing. The wrappers refuse
-that case (exit 2, with a message naming the flags) rather than
-answer a different question than the one asked. `--help` still works.
+describe the newest capture instead of failing. The wrappers pass
+`--history`, which makes that case an error (exit 2, with a message
+naming the flags) rather than answer a different question than the one
+asked. `--help` still works.
 
 ### The `--copy` flag (Gemini only)
 
-- A skill-level flag, not a `SeeWhatISee.py` one. The Gemini wrapper
-  turns it into `--copy-to-dir <workspace tmp dir>`, which keeps the
-  tmp-dir computation where the other Gemini wrappers already have it.
+- `SeeWhatISee.py` accepts it only along with `--gemini`, which the
+  Gemini wrapper passes. It means `--copy-to-dir <workspace tmp dir>`.
 - Copying is **opt-in** here, unlike the Gemini see / watch wrappers
   which always copy. A listing can name many captures, and copying
   every file before knowing which ones matter is wasted work.
@@ -442,7 +447,7 @@ the candidates.
 ## `/see-what-i-see-stop`
 
 - Calls the bundle's `see-what-i-see-stop/scripts/stop.sh`,
-  a thin wrapper that `exec`s `SeeWhatISee.py --stop`. The unified
+  a thin wrapper that runs `SeeWhatISee.py --stop`. The unified
   script resolves the watch directory the same way the watcher does and
   ends the watch *session* named by `$DIR/.watch-status.json`: it
   signals the run in flight if there is one (falling back to the
@@ -464,10 +469,12 @@ copy-last-snapshot / watch-and-copy, Antigravity's under
 `skills/release-antigravity/`, and the generic set under
 `skills/generic-skills/` — is a thin wrapper around a single unified
 backend, `SeeWhatISee.py`. Each wrapper
-just `exec`s the backend with the right action flag(s) and,
-where needed, computes the Gemini target dir for `--copy-to-dir`.
+just runs the backend with the right flags, through the launcher beside
+it (`SeeWhatISee.sh`).
 
-**Runtime.** The wrappers are `bash`; the backend is Python 3 with
+**Runtime.** The wrappers are `bash` (3.2 or later, which is what macOS
+has). Windows needs Git Bash; see
+[Running on Windows](#running-on-windows). The backend is Python 3 with
 nothing outside the standard library, so a bundle still installs by
 copying files. `python3` must be on `PATH` — near-universal on Linux,
 and on macOS it comes with the Xcode Command Line Tools rather than the
@@ -479,13 +486,13 @@ skills/release-claude/plugin/                ← Claude plugin install tree (mir
   skills/see-what-i-see/scripts/get-latest.sh             ← /see-what-i-see          → SeeWhatISee.py --get-latest
   skills/see-what-i-see-watch/scripts/watch.sh            ← /see-what-i-see-watch    → SeeWhatISee.py --watch --loop
   skills/see-what-i-see-stop/scripts/stop.sh              ← /see-what-i-see-stop     → SeeWhatISee.py --stop
-  skills/see-what-i-see-history/scripts/history.sh        ← see-what-i-see-history   → SeeWhatISee.py + the caller's history flags
+  skills/see-what-i-see-history/scripts/history.sh        ← see-what-i-see-history   → SeeWhatISee.py --history + the caller's history flags
 skills/release-gemini/                   ← Gemini extension tree (mirrored into ../SeeWhatISee-gemini/)
   skills/see-what-i-see/scripts/SeeWhatISee.py            ← unified backend (verbatim copy of skills/SeeWhatISee.py)
-  skills/see-what-i-see/scripts/copy-last-snapshot.sh     ← /see-what-i-see          → SeeWhatISee.py --get-latest --copy-to-dir <tmp>
-  skills/see-what-i-see-watch/scripts/watch-and-copy.sh   ← /see-what-i-see-watch    → SeeWhatISee.py --watch --catch-up-one --copy-to-dir <tmp>
+  skills/see-what-i-see/scripts/copy-last-snapshot.sh     ← /see-what-i-see          → SeeWhatISee.py --gemini --get-latest --copy
+  skills/see-what-i-see-watch/scripts/watch-and-copy.sh   ← /see-what-i-see-watch    → SeeWhatISee.py --gemini --watch --catch-up-one --copy
   skills/see-what-i-see-stop/scripts/stop.sh              ← /see-what-i-see-stop     → SeeWhatISee.py --stop
-  skills/see-what-i-see-history/scripts/history.sh        ← see-what-i-see-history   → SeeWhatISee.py + the caller's history flags (--copy → --copy-to-dir <tmp>)
+  skills/see-what-i-see-history/scripts/history.sh        ← see-what-i-see-history   → SeeWhatISee.py --gemini --history + the caller's history flags
   skills/see-what-i-see-xtract/scripts/copy-last-snapshot.sh
                                                           ← /see-what-i-see-xtract (wrapper → see-what-i-see's copy-last-snapshot.sh)
 skills/release-antigravity/           ← Antigravity plugin tree (mirrored into ../SeeWhatISee-antigravity/ root)
@@ -493,7 +500,7 @@ skills/release-antigravity/           ← Antigravity plugin tree (mirrored into
   skills/see-what-i-see/scripts/get-latest.sh             ← /see-what-i-see          → SeeWhatISee.py --get-latest
   skills/see-what-i-see-watch/scripts/watch-once.sh       ← /see-what-i-see-watch    → SeeWhatISee.py --watch --catch-up-one
   skills/see-what-i-see-stop/scripts/stop.sh              ← /see-what-i-see-stop     → SeeWhatISee.py --stop
-  skills/see-what-i-see-history/scripts/history.sh        ← see-what-i-see-history   → SeeWhatISee.py + the caller's history flags
+  skills/see-what-i-see-history/scripts/history.sh        ← see-what-i-see-history   → SeeWhatISee.py --history + the caller's history flags
 ```
 
 Each install tree is self-contained: each tree carries its own
@@ -513,8 +520,30 @@ mirrors the image onto `../SeeWhatISee-<client>/`. The
 
 Wrappers in `see-what-i-see-watch` / `see-what-i-see-stop` /
 `see-what-i-see-history` / `see-what-i-see-xtract` reach across to
-the see-what-i-see skill's `scripts/` dir for the backend via
-`../../see-what-i-see/scripts/SeeWhatISee.py` (sibling-relative).
+the see-what-i-see skill's `scripts/` dir for the backend, via its
+launcher `../../see-what-i-see/scripts/SeeWhatISee.sh`
+(sibling-relative).
+
+### Running on Windows
+
+The skills need Python 3 and Git for Windows, whose Git Bash runs the
+wrappers.
+
+- **Claude Code** uses Git Bash for its `Bash` and `Monitor` tools when
+  it's installed, so it runs the wrappers as on other platforms.
+- **Agents whose shell is PowerShell**, such as Gemini CLI, run
+  `bash.exe` by its full path and pass it the wrapper. Git's installer
+  doesn't normally put `bash` on `PATH`, and that name can start WSL,
+  which has its own home directory. The skill prompts cover this, from
+  `skills/windows-script.template.md`.
+- **The launcher**, `SeeWhatISee.sh`, tries `python3`, `python` and
+  `py`, and uses the first that runs Python 3. Which of those exist
+  depends on how Python was installed, and Windows has a placeholder
+  `python3` that only prints how to install it.
+- **Line endings:** `.gitattributes` in each release repo keeps LF in
+  the scripts, which Git for Windows otherwise converts to CRLF.
+- **Stop and takeover** go through files rather than signals; see
+  [watch-protocol.md](watch-protocol.md#without-signals-windows).
 
 ### The wrapper scripts
 
@@ -523,21 +552,21 @@ the see-what-i-see skill's `scripts/` dir for the backend via
 | `skills/release-claude/plugin/skills/see-what-i-see/scripts/get-latest.sh`        | `--get-latest`                                  | `$DIR` (in place) | last record |
 | `skills/release-claude/plugin/skills/see-what-i-see-watch/scripts/watch.sh`       | `--watch --loop` (forwards `--after`, `--print_selection`, `--stop`, `--directory`) | `$DIR` (in place) | one JSON record per capture, streaming until stopped |
 | `skills/release-claude/plugin/skills/see-what-i-see-stop/scripts/stop.sh`         | `--stop`                                        | `$DIR` (in place) | none (just stops the watcher) |
-| `skills/release-claude/plugin/skills/see-what-i-see-history/scripts/history.sh`   | none forced — forwards the caller's history flags; refuses a run with no count or filter | `$DIR` (in place) | one JSON record per match |
-| `skills/release-gemini/skills/see-what-i-see/scripts/copy-last-snapshot.sh`   | `--get-latest --copy-to-dir <tmp>`              | `$SRC_DIR` → `$TARGET_DIR` (copied) | last record |
-| `skills/release-gemini/skills/see-what-i-see-watch/scripts/watch-and-copy.sh` | `--watch --catch-up-one --copy-to-dir <tmp>` (forwards `--after`) | `$SRC_DIR` → `$TARGET_DIR` (copied) | one new record per invocation |
+| `skills/release-claude/plugin/skills/see-what-i-see-history/scripts/history.sh`   | `--history`, then the caller's history flags; refuses a run with no count or filter | `$DIR` (in place) | one JSON record per match |
+| `skills/release-gemini/skills/see-what-i-see/scripts/copy-last-snapshot.sh`   | `--gemini --get-latest --copy`              | `$SRC_DIR` → `$TARGET_DIR` (copied) | last record |
+| `skills/release-gemini/skills/see-what-i-see-watch/scripts/watch-and-copy.sh` | `--gemini --watch --catch-up-one --copy` (forwards `--after`) | `$SRC_DIR` → `$TARGET_DIR` (copied) | one new record per invocation |
 | `skills/release-gemini/skills/see-what-i-see-stop/scripts/stop.sh`           | `--stop`                                        | `$SRC_DIR` (in place) | none (just stops the watcher) |
-| `skills/release-gemini/skills/see-what-i-see-history/scripts/history.sh`      | none forced — forwards the caller's history flags; `--copy` becomes `--copy-to-dir <tmp>`; refuses a run with no count or filter | `$SRC_DIR`, or → `$TARGET_DIR` with `--copy` | one JSON record per match |
+| `skills/release-gemini/skills/see-what-i-see-history/scripts/history.sh`      | `--gemini --history`, then the caller's history flags, which can include `--copy`; refuses a run with no count or filter | `$SRC_DIR`, or → `$TARGET_DIR` with `--copy` | one JSON record per match |
 | `skills/release-antigravity/skills/see-what-i-see/scripts/get-latest.sh`   | `--get-latest`                                  | `$DIR` (in place) | last record |
 | `skills/release-antigravity/skills/see-what-i-see-watch/scripts/watch-once.sh` | `--watch --catch-up-one` (forwards `--after`) | `$DIR` (in place) | one new record per invocation |
 | `skills/release-antigravity/skills/see-what-i-see-stop/scripts/stop.sh`    | `--stop`                                        | `$DIR` (in place) | none (just stops the watcher) |
-| `skills/release-antigravity/skills/see-what-i-see-history/scripts/history.sh` | none forced — forwards the caller's history flags; refuses a run with no count or filter | `$DIR` (in place) | one JSON record per match |
+| `skills/release-antigravity/skills/see-what-i-see-history/scripts/history.sh` | `--history`, then the caller's history flags; refuses a run with no count or filter | `$DIR` (in place) | one JSON record per match |
 
 Key differences come from the wrapper-supplied defaults:
 
 - **In-place vs copy.** Claude and Antigravity wrappers omit
   `--copy-to-dir`, so the unified script just rewrites paths in place.
-  Gemini wrappers pass `--copy-to-dir <tmp>`, so it also copies
+  Gemini wrappers pass `--gemini --copy`, so it also copies
   referenced files into the workspace tmp dir (required by Gemini's
   sandbox).
 - **Loop vs single-emit.** Claude `watch.sh` passes `--loop`, so
@@ -566,7 +595,7 @@ honors `$SNAP_REAL_HOME` (when set) only for paths it *defaults*
 off of `$HOME` — namely the source download dir and the
 `.SeeWhatISee` config file lookup in the user's home dir.
 Explicit `--directory` and `--copy-to-dir` arguments are taken at
-face value, and the Gemini wrappers compute their workspace tmp
+face value, and `--copy` computes Gemini's workspace tmp
 target dir off the (Gemini-mangled) `$HOME` deliberately, since
 Gemini's tmp dir lives wherever Gemini puts it.
 
@@ -615,9 +644,8 @@ contain `[[ ... ]]` that must not be read as a placeholder.
 
 Platform-specific differences live in the top-level templates:
 
-- Claude `watch.md` uses the `Monitor` tool with `persistent: true` +
-  `--loop` (one notification per capture) + slot takeover via the
-  pidfile;
+- Claude `watch.md` uses the `Monitor` tool + `--loop` (one
+  notification per capture) + takeover of the watch slot;
   Gemini's is a blocking single-shot loop + `--after` re-run;
   Antigravity's is the same single-shot loop, backgrounded.
 - Claude `see.md` calls `get-latest.sh`; Gemini `see.md` uses

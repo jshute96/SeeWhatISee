@@ -11,6 +11,8 @@ Unlike `see-what-i-see`, this doesn't need the user to have just clicked the ext
 
 **Do not read the script.** Just run it, following the instructions below.
 
+On Windows PowerShell, run scripts with Git Bash, not plain `bash`: `& "C:\Program Files\Git\bin\bash.exe" "<script>" <flags>`. If it isn't there, look for Git's folder with `where.exe git`, or tell the user to install [Git for Windows](https://git-scm.com/downloads/win).
+
 ## Running it
 
 `./scripts/history.sh [FLAGS]` (relative to this skill's directory)

@@ -1,7 +1,8 @@
 // Runs the skill wrapper scripts the way an agent does on this platform:
-// the `.sh` files through bash, and on Windows also the `.cmd` files
-// through PowerShell. The script-*.spec.ts tests cover what the backend
-// does; these check that each kind of wrapper reaches it intact.
+// through bash, and on Windows also from PowerShell, which starts Git
+// Bash by its full path as the skill prompts describe. The
+// script-*.spec.ts tests cover what the backend does; these check that
+// each kind of wrapper reaches it intact.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,10 +17,12 @@ const CLAUDE = path.join(SKILLS, 'release-claude/plugin/skills');
 const GEMINI = path.join(SKILLS, 'release-gemini/skills');
 const WINDOWS = process.platform === 'win32';
 
+// Plain `bash` on Windows can be the WSL one.
+const GIT_BASH = 'C:\\Program Files\\Git\\bin\\bash.exe';
+
 const bash = {
   name: 'bash',
-  // Plain `bash` on Windows can be the WSL one.
-  command: WINDOWS ? 'C:\\Program Files\\Git\\bin\\bash.exe' : 'bash',
+  command: WINDOWS ? GIT_BASH : 'bash',
   args: (script, args) => [`${script}.sh`, ...args],
   // Use macOS's own bash 3.2, even if a newer one is installed.
   env: process.platform === 'darwin' ? { PATH: `/bin:${process.env.PATH}` } : {},
@@ -29,7 +32,7 @@ const powershell = {
   name: 'PowerShell',
   command: 'powershell.exe',
   args: (script, args) => ['-NoProfile', '-Command',
-    `& ${[`${script}.cmd`, ...args].map(quote).join(' ')}; exit $LASTEXITCODE`],
+    `& ${[GIT_BASH, `${script}.sh`, ...args].map(quote).join(' ')}; exit $LASTEXITCODE`],
   env: {},
 };
 
@@ -55,7 +58,7 @@ function start(shell, script, args, env = {}) {
 const run = (...args) => start(...args).done;
 
 const RECORDS = [
-  { timestamp: '2026-04-01T12:00:00.000Z', title: 'A red panda' },
+  { timestamp: '2026-04-01T12:00:00.000Z', title: 'A red panda in R&D' },
   {
     timestamp: '2026-04-02T12:00:00.000Z',
     title: 'Party 🎉 日本',
@@ -89,11 +92,13 @@ for (const shell of WINDOWS ? [bash, powershell] : [bash]) {
     assert.equal(record.screenshot.filename, path.join(dir, 'shot.png'));
   });
 
-  withDir('history passes on an argument with a space', async (dir) => {
+  withDir('history passes on arguments with special characters', async (dir) => {
     const script = path.join(CLAUDE, 'see-what-i-see-history/scripts/history');
-    const r = await run(shell, script, ['--search', 'red panda', '--directory', dir]);
-    assert.equal(r.stderr, '');
-    assert.equal(JSON.parse(r.stdout).title, RECORDS[0].title);
+    for (const search of ['red panda', 'R&D']) {
+      const r = await run(shell, script, ['--search', search, '--directory', dir]);
+      assert.equal(r.stderr, '');
+      assert.equal(JSON.parse(r.stdout).title, RECORDS[0].title);
+    }
   });
 
   withDir('history passes on the exit code', async (dir) => {

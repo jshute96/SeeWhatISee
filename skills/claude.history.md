@@ -10,6 +10,8 @@ Unlike `see-what-i-see`, this doesn't need the user to have just clicked the ext
 
 **If you get any failures, just report them. Don't try to find other solutions.**
 
+[[windows-script.claude.template.md]]
+
 ## Running it
 
 `${CLAUDE_SKILL_DIR}/scripts/history.sh [FLAGS]`

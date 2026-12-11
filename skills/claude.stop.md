@@ -6,6 +6,8 @@ allowed-tools: "Bash(${CLAUDE_SKILL_DIR}/scripts/stop.sh:*)"
 
 Stop the background SeeWhatISee watch loop started by `/see-what-i-see-watch`.
 
+[[windows-script.claude.template.md]]
+
 ## Steps
 
 1. Stop the watcher by running:

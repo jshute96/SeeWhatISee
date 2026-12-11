@@ -14,6 +14,8 @@ To look for older captures (the last few, by date or time, by site, or by text),
 
 **Do not read the script.** Just run it, following the instructions below.
 
+[[windows-script.template.md]]
+
 1. Read this JSON object:
 !{./scripts/copy-last-snapshot.sh}
 

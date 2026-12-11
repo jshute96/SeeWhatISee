@@ -8,6 +8,8 @@ and how its Stop button ends one.
   native messaging.
 - Script to script — `--stop`, or one watcher replacing another — the
   request goes by signal instead; see [below](#asking-by-signal--stop-and-takeovers).
+  On Windows it goes through the same files; see
+  [Without signals](#without-signals-windows).
 
 Code: `skills/SeeWhatISee.py` (script side),
 `src/capture/watch-status.ts` (protocol),
@@ -347,6 +349,31 @@ The escalation, in `kill_pid`:
 So the clean exit code is best-effort. A watcher blocked writing to a
 stdout nobody is draining doesn't reach its handler in time and takes
 the SIGTERM instead, exiting 143 like any other kill.
+
+### Without signals (Windows)
+
+Windows has no SIGUSR1 or SIGUSR2. Python's `os.kill` there terminates
+the process for nearly any signal number, so it can't be used even to
+check that a pid exists. The script never calls it on Windows, and uses
+the files instead:
+
+- **`--stop` during a run** writes `watch-stop.json` and waits up to 2
+  seconds for the session's record to clear.
+- **A takeover** writes the new watcher's record over the old one. Each
+  watcher checks on every poll that the record still names it, and exits
+  with `Stopping: replaced by a new watcher` when it doesn't.
+- **A run counts as live** while its lease hasn't expired, rather than
+  while its pid exists.
+- **A watcher that was killed** leaves its record behind. `--stop` gets
+  no answer, so it clears the files and reports `No watch to stop`.
+- **Nothing is escalated.** A watcher too stuck to poll keeps running
+  until its agent or the user ends it.
+
+Replacing or deleting a file fails on Windows while another process has
+it open, so the script retries both briefly.
+
+`HAVE_SIGNALS` in the script selects this path. The tests cover it on
+any platform by removing the two signals before running the script.
 
 ### Exit codes a loop reads
 

@@ -425,8 +425,8 @@ Layout:
   `skills/release-claude/plugin/skills/see-what-i-see/scripts/SeeWhatISee.py`,
   and is a verbatim copy of the canonical `skills/SeeWhatISee.py`
   (propagated by `skills/generate-skills.py`). Sibling-skill
-  wrappers reach across to it via
-  `../../see-what-i-see/scripts/SeeWhatISee.py`.
+  wrappers reach across to it via the launcher beside it,
+  `../../see-what-i-see/scripts/SeeWhatISee.sh`.
 - The repo-root `scripts/` directory holds a single relative
   symlink, `scripts/SeeWhatISee.py -> ../skills/SeeWhatISee.py`,
   for direct dev-time and e2e-test invocation of the unified

@@ -11,6 +11,8 @@ To look for older captures (the last few, by date or time, by site, or by text),
 
 **Do not read the scripts.** Pick the appropriate one and run it.
 
+[[windows-script.template.md]]
+
 ## Getting captures in a loop
 
 Pick the approach that fits your tool. It comes down to two independent questions:
@@ -20,7 +22,7 @@ Pick the approach that fits your tool. It comes down to two independent question
 
 ### If your tool can stream output — streaming watcher
 
-1. **Start the watcher.** Run `./scripts/watch.sh` (relative to this skill's directory) and leave it running. It prints one capture record per line as each capture arrives, and runs until stopped. It writes a pidfile, so `/see-what-i-see-stop` (or a later watcher) can replace it.
+1. **Start the watcher.** Run `./scripts/watch.sh` (relative to this skill's directory) and leave it running. It prints one capture record per line as each capture arrives, and runs until stopped. `/see-what-i-see-stop` ends it, and starting another watcher replaces it.
    - Run it in the **background** if your tool supports that, so you stay responsive to the user while it waits.
 2. **Process each line as it arrives** — each line of stdout is one JSON record (see below).
 3. **When the watcher exits:** tell the user it stopped and do NOT restart. **Exit 0** means it was stopped on request — stderr says whether that was a stop request or another watcher taking over. **Non-zero** means it was killed or errored.

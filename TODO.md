@@ -92,16 +92,13 @@ What it costs:
     `Read(~/Downloads/SeeWhatISee/**)` pre-approval, so delegating the
     look-at-the-image step prompts for permission. Check whether that
     is worth pre-approving somewhere.
-* The Gemini workspace-tmp-dir computation is now copied in three
-  wrappers (`copy-last-snapshot.sh`, `watch-and-copy.sh`,
-  `history.sh`). Factor it into a sourced helper in that bundle.
 
 ### Claude plugin
 * Is there a way to give the `-watch` skill the Read permission it needs without editing `settings.json`?
 
 ### Gemini plugin
 * Background watching doesn't work because asynchronous background commands aren't supported, so we just have a foreground version of the watch command for now.
-* BUG: command doesn't work if multiple gemini's run in workspaces with the same name, because one of their tmp dirs has -1, and we don't know that. See copy-last-snapshot.sh.
+* BUG: command doesn't work if multiple gemini's run in workspaces with the same name, because one of their tmp dirs has -1, and we don't know that. See `gemini_copy_dir()` in `SeeWhatISee.py`.
 * Fix general unreliability and permissions issues: https://github.com/jshute96/SeeWhatISee/issues/27.
 
 ### MCP server
@@ -143,6 +140,10 @@ What it costs:
   the page's `<!DOCTYPE>` plus a `<!-- saved from url=... -->` line
   (visible in Edit HTML, removable there). Selection HTML files get the
   page's doctype too.
+
+* **Windows support for the skills** — they need Python 3 and
+  [Git for Windows](https://git-scm.com/downloads/win). (The release
+  repos' READMEs already cover this.)
 
 ### Not documented
 

@@ -1682,3 +1682,85 @@ test.describe('SeeWhatISee.py --watch deleted captures', () => {
     expect(none.stderr).toContain('has been deleted');
   });
 });
+
+// Windows has no SIGUSR1 / SIGUSR2, and the script drops to asking by
+// file there. Taking the signals away before running it exercises that
+// path on any platform.
+test.describe('without signals (as on Windows)', () => {
+  const NO_SIGNALS = [
+    '-c',
+    'import runpy, signal, sys\n'
+    + 'del signal.SIGUSR1, signal.SIGUSR2\n'
+    + 'sys.argv = sys.argv[1:]\n'
+    + 'runpy.run_path(sys.argv[0], run_name="__main__")\n',
+    SCRIPT,
+  ];
+  let dir: string;
+  const running: ChildProcess[] = [];
+
+  const status = () => {
+    try {
+      return JSON.parse(fs.readFileSync(path.join(dir, '.watch-status.json'), 'utf8'));
+    } catch { return null; }
+  };
+  const run = (...args: string[]) =>
+    runScript('python3', [...NO_SIGNALS, ...args, '--directory', dir]);
+  /** Start a watch and wait until it has published itself. */
+  async function watch(...args: string[]) {
+    const proc = spawn('python3', [...NO_SIGNALS, '--watch', ...args, '--directory', dir], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    running.push(proc);
+    let output = '';
+    proc.stdout!.on('data', (d: Buffer) => { output += d; });
+    proc.stderr!.on('data', (d: Buffer) => { output += d; });
+    await expect.poll(() => status()?.pid).toBe(proc.pid);
+    return { proc, output: () => output };
+  }
+
+  test.beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swis-nosig-'));
+  });
+  test.afterEach(() => {
+    for (const proc of running.splice(0)) proc.kill('SIGKILL');
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  test('--stop stops a running watch', async () => {
+    const { proc, output } = await watch();
+    expect(run('--stop').stdout).toContain('Stopping existing watcher');
+    expect(await waitForExit(proc)).toBe(3);
+    expect(output()).toContain('Stopping: stop requested');
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
+  test('a new watcher takes over from a running one', async () => {
+    const first = await watch('--loop');
+    const second = await watch('--loop');
+    expect(await waitForExit(first.proc)).toBe(0);
+    expect(first.output()).toContain('Stopping: replaced by a new watcher');
+    // The outgoing watcher must leave the new one's files alone.
+    expect(status()?.pid).toBe(second.proc.pid);
+    expect(second.proc.exitCode).toBeNull();
+  });
+
+  test('--stop clears up after a watcher that was killed', async () => {
+    const { proc } = await watch();
+    proc.kill('SIGKILL');
+    await waitForExit(proc);
+    expect(status()).not.toBeNull();
+    expect(run('--stop').stdout).toContain('No watch to stop');
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
+  test('--stop between two runs stops the next one', async () => {
+    const stamp = '2026-04-08T12:00:00.000Z';
+    const { proc } = await watch();
+    fs.writeFileSync(path.join(dir, 'log.json'), JSON.stringify({ timestamp: stamp }) + '\n');
+    expect(await waitForExit(proc)).toBe(0);
+    expect(run('--stop').stdout).toContain('will stop when the agent next runs it');
+    const next = run('--watch', '--after', stamp);
+    expect(next.exitCode).toBe(3);
+    expect(status()).toBeNull();
+  });
+});

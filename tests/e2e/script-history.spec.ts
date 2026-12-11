@@ -838,12 +838,9 @@ test.describe('SeeWhatISee.py --filter_time', () => {
 /**
  * The per-bundle `history.sh` wrappers.
  *
- * They force no action — the skill supplies the history flags — and
- * they own the skill-level `--copy` flag, which each bundle resolves
- * differently: dropped where the agent reads the capture dir in
- * place, turned into `--copy-to-dir <tmp>` for Gemini. `SeeWhatISee.py`
- * itself rejects `--copy`, so a wrapper that failed to consume it
- * would fail loudly; one that passed the wrong dir would not.
+ * They force no action, since the skill supplies the history flags,
+ * but refuse a run without any. Only Gemini's accepts `--copy`, because
+ * the other agents read the capture dir in place.
  */
 test.describe('history.sh wrappers', () => {
   const ROOT = path.resolve(__dirname, '../..');
@@ -988,6 +985,50 @@ test.describe('history.sh wrappers', () => {
       expect(fs.existsSync(path.join(target, 'SeeWhatISee'))).toBe(false);
     } finally {
       fs.rmSync(target, { recursive: true, force: true });
+    }
+  });
+
+  test('--copy is refused outside Gemini', () => {
+    for (const script of [CLAUDE, GENERIC]) {
+      const result = runWrapper(script, ['--limit', '1', '--copy', '--directory', tmpDir]);
+      expect(result.exitCode).toBe(2);
+      expect(result.stderr).toContain('Unknown option: --copy');
+    }
+  });
+
+  test('on Windows, the launcher skips a python3 that does not work', () => {
+    // Windows ships a `python3` that only prints how to install Python.
+    // $OSTYPE is how the launcher knows it is in Git Bash.
+    const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'swis-bin-'));
+    try {
+      const real = spawnSync('python3', ['-c', 'import sys; print(sys.executable)'],
+        { encoding: 'utf8' }).stdout.trim();
+      fs.writeFileSync(path.join(bin, 'python3'), '#!/bin/sh\nexit 9\n', { mode: 0o755 });
+      fs.symlinkSync(real, path.join(bin, 'python'));
+      const result = runWrapper(CLAUDE, ['--limit', '1', '--directory', tmpDir],
+        { OSTYPE: 'msys', PATH: `${bin}:${process.env.PATH}` });
+      expect(result.stderr).toBe('');
+      expect(parseAll(result.stdout)).toHaveLength(1);
+    } finally {
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
+  test('gemini: --copy defaults to the tmp dir named for the workspace', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'swis-home-'));
+    try {
+      const cwd = path.join(home, 'My.Project');
+      fs.mkdirSync(cwd);
+      const result = spawnSync(GEMINI, ['--limit', '1', '--copy', '--directory', tmpDir], {
+        cwd,
+        encoding: 'utf8',
+        env: { ...process.env, HOME: home, PWD: cwd, TARGET_DIR: '' },
+      });
+      expect(result.stderr).toBe('');
+      expect(parseAll(result.stdout)[0].screenshot.filename).toBe(
+        path.join(home, '.gemini/tmp/my-project/SeeWhatISee/screenshot-20260403.png'));
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
     }
   });
 

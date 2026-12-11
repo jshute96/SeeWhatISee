@@ -9,6 +9,8 @@ To look for older captures (the last few, by date or time, by site, or by text),
 
 **Do not read the script.** Just run it, following the instructions below.
 
+On Windows PowerShell, run scripts with Git Bash, not plain `bash`: `& "C:\Program Files\Git\bin\bash.exe" "<script>" <flags>`. If it isn't there, look for Git's folder with `where.exe git`, or tell the user to install [Git for Windows](https://git-scm.com/downloads/win).
+
 Watch for new captures from the SeeWhatISee Chrome extension. Each time a capture arrives, process it as described below, then watch for the next one. Keep looping until the user tells you to stop, or until a failure.
 
 This is a **foreground loop: each iteration blocks** on a shell command that doesn't return until the next capture lands.

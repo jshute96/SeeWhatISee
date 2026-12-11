@@ -176,7 +176,7 @@ Linux, macOS and Windows.
   one run shows everything broken on a platform.
 - `tests/unit/skill-wrappers.test.mjs` runs the skill wrappers the way
   an agent does on each platform: bash (3.2 on macOS, Git Bash on
-  Windows), and PowerShell for the `.cmd` files.
+  Windows), and on Windows also PowerShell starting Git Bash.
 
 ## Practical devtools-console workflow
 

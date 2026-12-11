@@ -56,8 +56,8 @@ In **this** repo, the whole release repo is imaged under
 `skills/release-claude/`, entry for entry:
 
 - The two plugin subtrees, plus `README.md`, `LICENSE`, `.gitignore`,
-  `AGENTS.md` (with `CLAUDE.md` symlinked to it) and the release
-  repo's own `.claude/` shim.
+  `.gitattributes`, `AGENTS.md` (with `CLAUDE.md` symlinked to it) and
+  the release repo's own `.claude/` shim.
 - Nesting the image under `skills/` keeps its dotfiles from colliding
   with the dev repo's own `.claude/` and `.gitignore`.
 
@@ -419,12 +419,12 @@ check — run it before committing any manifest changes.
     background task.
   - Old workaround: have users add the `Read(...)` and `Bash(...)`
     entries to their user-level `$HOME/.claude/settings.json`.
-  - Current fix: the watch skill now uses the `Monitor` tool with
-    `persistent: true`, so the watcher launches once and streams each
-    capture as a notification instead of relaunching per event. The
-    permission-prompt problem goes away with the relaunches, so the
-    user-level workaround is no longer needed and was removed from
-    `README.md`.
+  - Current fix: the watch skill now uses the `Monitor` tool, so the
+    watcher streams each capture as a notification instead of
+    relaunching per event. It relaunches only when the monitor reaches
+    its 30-minute limit. The permission-prompt problem goes away with
+    the relaunches, so the user-level workaround is no longer needed
+    and was removed from `README.md`.
   - Tracking: https://github.com/jshute96/SeeWhatISee/issues/2.
 - **Plugin-level `settings.json` permissions didn't gate anything.**
   The plugins reference says only `agent` settings are officially
@@ -442,7 +442,7 @@ check — run it before committing any manifest changes.
     `scripts/` dir. The unified `SeeWhatISee.py` backend lives
     next to the `see-what-i-see` skill's own wrapper.
   - **How sibling skills share `SeeWhatISee.py`.** They `exec` it
-    via `../../see-what-i-see/scripts/SeeWhatISee.py` —
+    via the launcher, `../../see-what-i-see/scripts/SeeWhatISee.sh` —
     `..`-traversal inside the plugin root, no symlinks involved.
   - **Dev-repo `scripts/SeeWhatISee.py`.** A single relative
     symlink to the canonical `skills/SeeWhatISee.py`, so e2e

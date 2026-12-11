@@ -7,6 +7,8 @@ Stop a running SeeWhatISee watch loop started by `see-what-i-see-watch` or other
 
 **Do not read the script.** Just run it, following the instructions below.
 
+[[windows-script.template.md]]
+
 ## Steps
 
 1. Run `./scripts/stop.sh` (relative to this skill's directory).

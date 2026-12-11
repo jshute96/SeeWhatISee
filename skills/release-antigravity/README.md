@@ -59,6 +59,12 @@ mkdir -p ~/.gemini/config/plugins
 ln -s "$(pwd)/SeeWhatISee-antigravity" ~/.gemini/config/plugins/see-what-i-see
 ```
 
+### Requirements
+
+- Python 3. On a Mac, `xcode-select --install` includes it. On Windows,
+  install it from [python.org](https://www.python.org/downloads/).
+- On Windows, [Git for Windows](https://git-scm.com/downloads/win).
+
 ## Development
 
 This GitHub project stores the released version of the Antigravity plugin.

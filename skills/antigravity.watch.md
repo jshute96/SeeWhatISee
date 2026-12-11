@@ -11,6 +11,8 @@ To look for older captures (the last few, by date or time, by site, or by text),
 
 **Do not read the script.** Just run it, following the instructions below.
 
+[[windows-script.template.md]]
+
 This is a **loop of single-shot runs**: each run of `./scripts/watch-once.sh` waits for the next capture, prints one JSON record, and exits — so you re-run it once per capture.
 
 The run happens in the background, so the user can keep prompting you while it waits. Stay responsive to them between captures; just come back to the record when the run finishes.

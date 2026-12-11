@@ -10,6 +10,8 @@ Unlike `see-what-i-see`, this doesn't need the user to have just clicked the ext
 
 **If you get any failures, just report them. Don't try to find other solutions.**
 
+On Windows, put double quotes around script paths. If you have no `Bash` tool there, tell the user to install [Git for Windows](https://git-scm.com/downloads/win), and stop.
+
 ## Running it
 
 `${CLAUDE_SKILL_DIR}/scripts/history.sh [FLAGS]`

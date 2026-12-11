@@ -40,7 +40,7 @@ Install the Gemini extension:
 gemini extensions install https://github.com/jshute96/SeeWhatISee-gemini
 ```
 
-Add permissions in `$HOME/.gemini/settings.json` to avoid permission prompts:
+On Mac or Linux, add permissions in `$HOME/.gemini/settings.json` to avoid permission prompts:
 
 ```
 {
@@ -64,6 +64,12 @@ If `gemini extensions install` directly from GitHub doesn't work, clone the rele
 git clone https://github.com/jshute96/SeeWhatISee-gemini.git
 gemini extension install SeeWhatISee-gemini
 ```
+
+### Requirements
+
+- Python 3. On a Mac, `xcode-select --install` includes it. On Windows,
+  install it from [python.org](https://www.python.org/downloads/).
+- On Windows, [Git for Windows](https://git-scm.com/downloads/win).
 
 ## Development
 
