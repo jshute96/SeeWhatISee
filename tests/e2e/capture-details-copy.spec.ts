@@ -11,6 +11,7 @@
 // files already pre-downloaded by Copy aren't re-written.
 
 import fs from 'node:fs';
+import path from 'node:path';
 import { PNG } from 'pngjs';
 import { test, expect } from '../fixtures/extension';
 import {
@@ -49,8 +50,8 @@ test('details: copy buttons download files and put real paths on the clipboard',
   // isn't pinned here — `capture-details-edit.spec.ts` covers the
   // pinned-filename behavior.
   expect(writes).toHaveLength(2);
-  expect(writes[0]).toMatch(/^[/\\]/);
-  expect(writes[1]).toMatch(/^[/\\]/);
+  expect(path.isAbsolute(writes[0])).toBe(true);
+  expect(path.isAbsolute(writes[1])).toBe(true);
   expect(writes[0]).not.toBe(writes[1]);
   expect(fs.existsSync(writes[0])).toBe(true);
   expect(fs.statSync(writes[0]).size).toBeGreaterThan(0);

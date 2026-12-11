@@ -71,7 +71,9 @@ test('savePageContents(delayMs) sleeps before scraping', async ({
   // Timer must actually fire before the scrape. A missing `await`
   // on the setTimeout would make this near-zero.
   expect(elapsedMs).toBeGreaterThanOrEqual(190);
-  expect(elapsedMs).toBeLessThan(500);
+  // The upper bound is generous because the capture itself is slow on
+  // some machines. It catches a delay read as seconds.
+  expect(elapsedMs).toBeLessThan(5_000);
   expect(result.filename).toMatch(FILENAME_PATTERN);
   expect(result.url).toBe(`${fixtureServer.baseUrl}/green.html`);
 

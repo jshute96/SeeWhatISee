@@ -4,12 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { NO_FILE_MODES, SCRIPT, WINDOWS, homeEnv, scriptCommand } from '../fixtures/run-script';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const SCRIPT = path.resolve(__dirname, '../../scripts/SeeWhatISee.py');
 
 function run(args: string[]): { stdout: string; stderr: string; exitCode: number } {
-  const result = spawnSync(SCRIPT, [...args], {
+  const result = spawnSync(...scriptCommand(SCRIPT, args), {
     timeout: 5_000,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -90,7 +90,7 @@ test.describe('SeeWhatISee.py history listing', () => {
       '2026-04-09T12:00:05.000Z',
     ]);
     // Records read from a history file get the same path rewrite as live ones.
-    expect(records[0].screenshot.filename).toBe(`${tmpDir}/screenshot-20260400.png`);
+    expect(records[0].screenshot.filename).toBe(path.join(tmpDir, 'screenshot-20260400.png'));
   });
 
   test('history files a millisecond apart still read in order', () => {
@@ -114,7 +114,7 @@ test.describe('SeeWhatISee.py history listing', () => {
     // Proven by making the oldest history file unreadable: a --limit that
     // the newer files can satisfy must never open it, while --all and a
     // larger --limit must fail loudly rather than silently skip it.
-    test.skip(process.getuid?.() === 0, 'root reads files regardless of mode');
+    test.skip(NO_FILE_MODES, 'needs file permissions that apply to this user');
 
     writeFileOfRecords('history-20260409-120001-000.json', [rec(0), rec(1)]);
     writeFileOfRecords('history-20260409-120003-000.json', [rec(2), rec(3)]);
@@ -386,8 +386,8 @@ test.describe('SeeWhatISee.py history listing', () => {
     expect(r.exitCode).toBe(0);
 
     const first = JSON.parse(r.stdout.split('\n')[0]);
-    expect(first.screenshot.filename).toBe(`${outDir}/screenshot-20260400.png`);
-    expect(first.selection.filename).toBe(`${outDir}/selection-0.txt`);
+    expect(first.screenshot.filename).toBe(path.join(outDir, 'screenshot-20260400.png'));
+    expect(first.selection.filename).toBe(path.join(outDir, 'selection-0.txt'));
     expect(fs.existsSync(path.join(outDir, 'screenshot-20260400.png'))).toBe(true);
     expect(r.stdout).toContain('Selection:\nselected words');
   });
@@ -454,9 +454,9 @@ test.describe('SeeWhatISee.py history listing', () => {
       seedHistory();
       // A filter that matches nothing in the seeded history, so the
       // only output can come from the watch.
-      const proc = spawn(SCRIPT, [
+      const proc = spawn(...scriptCommand(SCRIPT, [
         '--search', 'nothingmatchesthis', '--watch', '--directory', tmpDir,
-      ], { stdio: ['ignore', 'pipe', 'pipe'] });
+      ]), { stdio: ['ignore', 'pipe', 'pipe'] });
       const chunks: Buffer[] = [];
       proc.stdout!.on('data', (d: Buffer) => chunks.push(d));
       const output = () => Buffer.concat(chunks).toString('utf8');
@@ -484,11 +484,14 @@ test.describe('SeeWhatISee.py history listing', () => {
  * --filter_time.
  *
  * $TZ is pinned per-run so the local-time cases are deterministic
- * wherever the suite runs. America/New_York is UTC-4 in April, which
+ * wherever the suite runs. New York is UTC-4 in April, which
  * puts the boundary between records 20:00Z and 02:00Z the next day —
  * the whole point of distinguishing local from UTC.
  */
 test.describe('SeeWhatISee.py --filter_time', () => {
+  // Windows reads $TZ itself, and knows only the older style of name.
+  const NEW_YORK = WINDOWS ? 'EST5EDT' : 'America/New_York';
+
   /** Records an hour apart around a day boundary, titled by UTC time. */
   const TIMED = [
     { timestamp: '2026-04-07T22:30:00.000Z', title: 'apr7-2230z' },
@@ -499,7 +502,7 @@ test.describe('SeeWhatISee.py --filter_time', () => {
   ];
 
   function runTz(tz: string, args: string[]) {
-    const result = spawnSync(SCRIPT, [...args], {
+    const result = spawnSync(...scriptCommand(SCRIPT, args), {
       timeout: 5_000,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -531,8 +534,8 @@ test.describe('SeeWhatISee.py --filter_time', () => {
   test('a trailing z reads the same date as UTC', () => {
     // In New York, UTC 02:15 on the 8th is still the evening of the
     // 7th, so only the z form includes it.
-    expect(titles('2026-04-08', 'America/New_York')).toEqual(['apr8-2030z']);
-    expect(titles('2026-04-08z', 'America/New_York'))
+    expect(titles('2026-04-08', NEW_YORK)).toEqual(['apr8-2030z']);
+    expect(titles('2026-04-08z', NEW_YORK))
       .toEqual(['apr8-0215z', 'apr8-2030z']);
   });
 
@@ -598,7 +601,6 @@ test.describe('SeeWhatISee.py --filter_time', () => {
    * 02:00-03:00 in New York; 2026-11-01 runs 01:00-02:00 twice.
    */
   test.describe('across a daylight-saving transition', () => {
-    const NY = 'America/New_York';
     const DST = [
       { timestamp: '2026-03-08T05:30:00.000Z', title: '0030-est' },
       { timestamp: '2026-03-08T06:30:00.000Z', title: '0130-est' },
@@ -612,23 +614,23 @@ test.describe('SeeWhatISee.py --filter_time', () => {
     });
 
     test('the hour before a spring-forward gap is a real hour', () => {
-      expect(titles('2026-03-08 01', NY)).toEqual(['0130-est']);
+      expect(titles('2026-03-08 01', NEW_YORK)).toEqual(['0130-est']);
       // The whole short day, all 23 hours of it.
-      expect(titles('2026-03-08', NY))
+      expect(titles('2026-03-08', NEW_YORK))
         .toEqual(['0030-est', '0130-est', '0330-edt']);
     });
 
     test('an hour that never happened matches nothing', () => {
       // 02:00-03:00 does not exist locally that day. It must not
       // silently resolve to a neighboring hour.
-      expect(titles('2026-03-08 02', NY)).toEqual([]);
-      expect(titles('2026-03-08 02:30', NY)).toEqual([]);
+      expect(titles('2026-03-08 02', NEW_YORK)).toEqual([]);
+      expect(titles('2026-03-08 02:30', NEW_YORK)).toEqual([]);
     });
 
     test('an hour that happened twice matches both times', () => {
-      expect(titles('2026-11-01 01', NY))
+      expect(titles('2026-11-01 01', NEW_YORK))
         .toEqual(['0130-edt-first', '0130-est-second']);
-      expect(titles('2026-11-01 01:30', NY))
+      expect(titles('2026-11-01 01:30', NEW_YORK))
         .toEqual(['0130-edt-first', '0130-est-second']);
     });
   });
@@ -689,10 +691,10 @@ test.describe('SeeWhatISee.py --filter_time', () => {
       { timestamp: '2026-08-22T13:30:00.000Z', title: 'utc-1330' },
       { timestamp: '2026-08-22T20:30:00.000Z', title: 'utc-2030' },
     ]);
-    expect(titles('20260822-13z', 'America/New_York')).toEqual(['utc-1330']);
+    expect(titles('20260822-13z', NEW_YORK)).toEqual(['utc-1330']);
     // Same stamp read locally is a different hour entirely.
-    expect(titles('20260822-13', 'America/New_York')).toEqual([]);
-    expect(titles('20260822-16', 'America/New_York')).toEqual(['utc-2030']);
+    expect(titles('20260822-13', NEW_YORK)).toEqual([]);
+    expect(titles('20260822-16', NEW_YORK)).toEqual(['utc-2030']);
   });
 
   test('a fractional second is padded on the right', () => {
@@ -735,6 +737,7 @@ test.describe('SeeWhatISee.py --filter_time', () => {
   test('--limit stops reading once it has enough matches', () => {
     // The oldest history file is unreadable, so opening it would fail the
     // run — the span and limit must be satisfied before reaching it.
+    test.skip(NO_FILE_MODES, 'needs file permissions that apply to this user');
     seedHistory();
     const oldest = fs.readdirSync(tmpDir)
       .filter((n) => n.startsWith('history-')).sort()[0];
@@ -814,9 +817,9 @@ test.describe('SeeWhatISee.py --filter_time', () => {
   });
 
   test('the span does not filter records --watch emits later', async () => {
-    const proc = spawn(SCRIPT, [
+    const proc = spawn(...scriptCommand(SCRIPT, [
       '--filter_time', '2020-01-01', '--watch', '--directory', tmpDir,
-    ], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, TZ: 'UTC' } });
+    ]), { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, TZ: 'UTC' } });
     const chunks: Buffer[] = [];
     proc.stdout!.on('data', (d: Buffer) => chunks.push(d));
     const output = () => Buffer.concat(chunks).toString('utf8');
@@ -849,7 +852,7 @@ test.describe('history.sh wrappers', () => {
   const GEMINI = `${ROOT}/skills/release-gemini/skills/see-what-i-see-history/scripts/history.sh`;
 
   function runWrapper(script: string, args: string[], env: NodeJS.ProcessEnv = {}) {
-    const result = spawnSync(script, args, {
+    const result = spawnSync(...scriptCommand(script, args), {
       timeout: 5_000,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -1006,7 +1009,8 @@ test.describe('history.sh wrappers', () => {
     }
   });
 
-  test('on Windows, the launcher skips a python3 that does not work', () => {
+  test('on Windows, the launcher finds Python and converts only real paths', () => {
+    test.skip(WINDOWS, 'imitates Windows, with fake programs only Unix can run');
     // Windows ships a `python3` that only prints how to install Python.
     // $OSTYPE is how the launcher knows it is in Git Bash.
     const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'swis-bin-'));
@@ -1015,10 +1019,16 @@ test.describe('history.sh wrappers', () => {
         { encoding: 'utf8' }).stdout.trim();
       fs.writeFileSync(path.join(bin, 'python3'), '#!/bin/sh\nexit 9\n', { mode: 0o755 });
       fs.symlinkSync(real, path.join(bin, 'python'));
-      const result = runWrapper(CLAUDE, ['--limit', '1', '--directory', tmpDir],
-        { OSTYPE: 'msys', PATH: `${bin}:${process.env.PATH}` });
-      expect(result.stderr).toBe('');
-      expect(parseAll(result.stdout)).toHaveLength(1);
+      // Stands in for Git Bash's converter: `/c/dir` becomes `/dir`.
+      fs.writeFileSync(path.join(bin, 'cygpath'),
+        '#!/bin/sh\necho "${2#/c}"\n', { mode: 0o755 });
+      writeFileOfRecords('log.json', [rec(1, { title: 'on /c/aww' }), rec(2, { title: '/aww' })]);
+      for (const directory of [['--directory', `/c${tmpDir}`], [`--directory=/c${tmpDir}`]]) {
+        const result = runWrapper(CLAUDE, ['--search', '/c/aww', ...directory],
+          { OSTYPE: 'msys', PATH: `${bin}:${process.env.PATH}` });
+        expect(result.stderr).toBe('');
+        expect(parseAll(result.stdout).map((r) => r.title)).toEqual(['on /c/aww']);
+      }
     } finally {
       fs.rmSync(bin, { recursive: true, force: true });
     }
@@ -1029,14 +1039,17 @@ test.describe('history.sh wrappers', () => {
     try {
       const cwd = path.join(home, 'My.Project');
       fs.mkdirSync(cwd);
-      const result = spawnSync(GEMINI, ['--limit', '1', '--copy', '--directory', tmpDir], {
+      const args = ['--limit', '1', '--copy', '--directory', tmpDir];
+      const result = spawnSync(...scriptCommand(GEMINI, args), {
         cwd,
         encoding: 'utf8',
-        env: { ...process.env, HOME: home, PWD: cwd, TARGET_DIR: '' },
+        env: { ...process.env, ...homeEnv(home), PWD: cwd, TARGET_DIR: '' },
       });
       expect(result.stderr).toBe('');
-      expect(parseAll(result.stdout)[0].screenshot.filename).toBe(
-        path.join(home, '.gemini/tmp/my-project/SeeWhatISee/screenshot-20260403.png'));
+      // The real paths, since Git Bash can spell the temp directory its own way.
+      const real = fs.realpathSync.native;
+      expect(real(parseAll(result.stdout)[0].screenshot.filename)).toBe(real(
+        path.join(home, '.gemini/tmp/my-project/SeeWhatISee/screenshot-20260403.png')));
     } finally {
       fs.rmSync(home, { recursive: true, force: true });
     }

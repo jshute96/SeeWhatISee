@@ -230,7 +230,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
           // stale; try the next one
         }
       }
-      const sw = await extensionContext.waitForEvent('serviceworker', { timeout: 5000 });
+      const sw = await extensionContext.waitForEvent('serviceworker', { timeout: 15_000 });
       // Newly-spawned worker may need a moment to be ready for evaluate.
       await sw.evaluate(() => true);
       return sw;

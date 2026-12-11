@@ -312,6 +312,7 @@ Own `package.json` (pnpm workspace), bundled to a single
 | `tests/fixtures/extension.ts` | Playwright fixtures: persistent Chromium context (real temp download dir, so capture paths resolve), fixture HTTP server, `getServiceWorker()`, auto hooks |
 | `tests/fixtures/capture-quota.ts` | Smart pre-test wait + auto-retry for `chrome.tabs.captureVisibleTab`'s 2/sec quota; replaces the unconditional 600ms sleep |
 | `tests/fixtures/files.ts` | Test helpers for resolving downloads, sampling PNG pixels, verifying captures against `log.json`, and seeding / reading / resetting the capture log |
+| `tests/fixtures/run-script.ts` | Test helpers for starting the skill scripts on any platform, and matching the paths they print |
 | `tests/fixtures/pages/{purple,green,orange}.html` | Solid-color fixture pages used for pixel-verifiable screenshot tests |
 | `tests/fixtures/pages/gradient.html` | Multi-stop linear-gradient page — used by the large-screenshot-recompress e2e to produce a capture where JPEG clearly beats PNG |
 | `tests/fixtures/pages/shrink-target.html` | Grey page with a single centered black 50%×50% block — deterministic content for the Shrink e2e tests |

@@ -595,6 +595,8 @@ export interface ServerOpts {
    * False runs the watch privately, alongside another watcher.
    */
   publishWatch?: boolean;
+  /** How often a running watch refreshes its lease. Shortened in tests. */
+  leaseRefreshMs?: number;
 }
 
 export function createServer(opts: ServerOpts): Server {
@@ -604,7 +606,8 @@ export function createServer(opts: ServerOpts): Server {
   const logPath = path.join(sourceDir, LOG_FILE);
 
   const logWatcher = new LogWatcher(sourceDir);
-  const watchSession = new WatchSession(sourceDir, opts.publishWatch !== false);
+  const watchSession = new WatchSession(
+    sourceDir, opts.publishWatch !== false, opts.leaseRefreshMs);
   let streamSubscribers = 0;
   let streamListener: ChangeListener | null = null;
   let streamStopUnsubscribe: (() => void) | null = null;

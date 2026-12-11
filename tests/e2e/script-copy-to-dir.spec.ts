@@ -3,10 +3,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { fileURLToPath } from 'node:url';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const SCRIPT = path.resolve(__dirname, '../../scripts/SeeWhatISee.py');
+import { SCRIPT, homeEnv, scriptCommand } from '../fixtures/run-script';
 
 // The Gemini /see-what-i-see flow used to ship as
 // `copy-last-snapshot.sh`, a wrapper that computed
@@ -21,12 +18,11 @@ function run(
 ): { stdout: string; stderr: string; exitCode: number } {
   const copyToDir = path.join(env.TARGET_DIR, 'SeeWhatISee');
   const result = spawnSync(
-    SCRIPT,
-    ['--get-latest', '--copy-to-dir', copyToDir],
+    ...scriptCommand(SCRIPT, ['--get-latest', '--copy-to-dir', copyToDir]),
     {
       timeout: 5_000,
       encoding: 'utf8',
-      env: { ...process.env, HOME: env.HOME },
+      env: { ...process.env, ...homeEnv(env.HOME) },
       stdio: ['ignore', 'pipe', 'pipe'],
     },
   );
@@ -79,9 +75,9 @@ test.describe('SeeWhatISee.py --copy-to-dir', () => {
     expect(r.exitCode).toBe(0);
 
     const parsed = JSON.parse(r.stdout.trim());
-    const outDir = `${targetDir}/SeeWhatISee`;
-    expect(parsed.screenshot.filename).toBe(`${outDir}/${screenshotFile}`);
-    expect(parsed.contents.filename).toBe(`${outDir}/${contentsFile}`);
+    const outDir = path.join(targetDir, 'SeeWhatISee');
+    expect(parsed.screenshot.filename).toBe(path.join(outDir, screenshotFile));
+    expect(parsed.contents.filename).toBe(path.join(outDir, contentsFile));
 
     expect(fs.existsSync(path.join(outDir, screenshotFile))).toBe(true);
     expect(fs.existsSync(path.join(outDir, contentsFile))).toBe(true);
@@ -105,8 +101,8 @@ test.describe('SeeWhatISee.py --copy-to-dir', () => {
     expect(r.exitCode).toBe(0);
 
     const parsed = JSON.parse(r.stdout.trim());
-    const outDir = `${targetDir}/SeeWhatISee`;
-    expect(parsed.screenshot.filename).toBe(`${outDir}/${screenshotFile}`);
+    const outDir = path.join(targetDir, 'SeeWhatISee');
+    expect(parsed.screenshot.filename).toBe(path.join(outDir, screenshotFile));
     expect(parsed.screenshot.hasHighlights).toBe(true);
     expect(parsed.contents).toBeUndefined();
 
@@ -129,8 +125,8 @@ test.describe('SeeWhatISee.py --copy-to-dir', () => {
     expect(r.exitCode).toBe(0);
 
     const parsed = JSON.parse(r.stdout.trim());
-    const outDir = `${targetDir}/SeeWhatISee`;
-    expect(parsed.contents.filename).toBe(`${outDir}/${contentsFile}`);
+    const outDir = path.join(targetDir, 'SeeWhatISee');
+    expect(parsed.contents.filename).toBe(path.join(outDir, contentsFile));
     expect(parsed.screenshot).toBeUndefined();
 
     fs.rmSync(fakeHome, { recursive: true, force: true });
@@ -158,8 +154,8 @@ test.describe('SeeWhatISee.py --copy-to-dir', () => {
     expect(r.exitCode).toBe(0);
 
     const parsed = JSON.parse(r.stdout.trim());
-    const outDir = `${targetDir}/SeeWhatISee`;
-    expect(parsed.screenshot.filename).toBe(`${outDir}/${screenshotFile}`);
+    const outDir = path.join(targetDir, 'SeeWhatISee');
+    expect(parsed.screenshot.filename).toBe(path.join(outDir, screenshotFile));
     expect(parsed.timestamp).toBe('2026-04-09T12:00:00.001Z');
 
     fs.rmSync(fakeHome, { recursive: true, force: true });

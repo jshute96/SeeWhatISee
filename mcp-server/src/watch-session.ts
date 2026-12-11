@@ -165,7 +165,11 @@ export class WatchSession {
   /** Set when the watch ended without a holder there to hear it. */
   private stoppedWhileIdle = false;
 
-  constructor(private readonly dir: string, private readonly enabled: boolean) {}
+  constructor(
+    private readonly dir: string,
+    private readonly enabled: boolean,
+    private readonly leaseRefreshMs: number = LEASE_REFRESH_MS,
+  ) {}
 
   /** The session id currently published by this server, if any. */
   get current(): string | null {
@@ -287,11 +291,11 @@ export class WatchSession {
     if (this.session === null) return;
     if (!this.leaseTimer) {
       this.leaseTimer = setInterval(() => {
-        // A record that stopped naming us means another watcher took the
-        // slot; the directory watcher below normally catches that first.
-        if (!this.stillOurs()) this.stopped('replaced');
-        else this.publishLive();
-      }, LEASE_REFRESH_MS);
+        // The directory watcher below normally catches a stop or a takeover
+        // first, but it can miss a change, so look here too.
+        this.checkForStop();
+        if (this.session !== null) this.publishLive();
+      }, this.leaseRefreshMs);
       this.leaseTimer.unref?.();
     }
     this.watchDirectory();
@@ -364,8 +368,8 @@ export class WatchSession {
       });
       this.dirWatcher.unref?.();
     } catch {
-      // No directory watch: the lease timer still catches displacement, and a
-      // stop request is caught on the next claim.
+      // No directory watch: the lease timer still notices a stop or a
+      // takeover, but later.
     }
   }
 

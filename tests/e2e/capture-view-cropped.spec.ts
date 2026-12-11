@@ -80,13 +80,16 @@ async function waitForImageSwap(
 }
 
 // `waitForImageSwap`, plus a check that the new image has the
-// expected natural width.
+// expected natural width. A new crop needs a `tolerance` of 1, because
+// its edges can land a pixel off depending on the page's layout.
 async function waitForNaturalWidth(
   capturePage: import('@playwright/test').Page,
   expected: number,
+  tolerance = 0,
 ): Promise<void> {
   await waitForImageSwap(capturePage);
-  expect((await readNaturalSize(capturePage)).w).toBe(expected);
+  const { w } = await readNaturalSize(capturePage);
+  expect(Math.abs(w - expected), `width ${w}, expected ${expected}`).toBeLessThanOrEqual(tolerance);
 }
 
 test('view cropped: re-frames the image around the crop and Undo restores it', async ({
@@ -199,7 +202,7 @@ test('view cropped: crops again inside the already-cropped image', async ({
   await capturePage.locator('#tool-crop').click();
   await dragRect(capturePage, { xPct: 0.25, yPct: 0.25 }, { xPct: 0.75, yPct: 0.75 });
   await clickMoreMenuItem(capturePage, '#view-cropped');
-  await waitForNaturalWidth(capturePage, Math.round(full.w / 2));
+  await waitForNaturalWidth(capturePage, Math.round(full.w / 2), 1);
 
   // A second crop, drawn over the middle half of what's left, halves
   // the image again — the new picture is the whole coordinate space
@@ -234,10 +237,10 @@ test('view cropped: Reset returns to the original capture from a crop-of-a-crop'
   await capturePage.locator('#tool-crop').click();
   await dragRect(capturePage, { xPct: 0.25, yPct: 0.25 }, { xPct: 0.75, yPct: 0.75 });
   await clickMoreMenuItem(capturePage, '#view-cropped');
-  await waitForNaturalWidth(capturePage, Math.round(full.w / 2));
+  await waitForNaturalWidth(capturePage, Math.round(full.w / 2), 1);
   await dragRect(capturePage, { xPct: 0.25, yPct: 0.25 }, { xPct: 0.75, yPct: 0.75 });
   await clickMoreMenuItem(capturePage, '#view-cropped');
-  await waitForNaturalWidth(capturePage, Math.round(full.w / 4));
+  await waitForNaturalWidth(capturePage, Math.round(full.w / 4), 1);
 
   await reset.click();
   await waitForNaturalWidth(capturePage, full.w);
@@ -281,10 +284,10 @@ test('view cropped: Undo of a Reset brings the whole crop stack back', async ({
   await capturePage.locator('#tool-crop').click();
   await dragRect(capturePage, { xPct: 0.25, yPct: 0.25 }, { xPct: 0.75, yPct: 0.75 });
   await clickMoreMenuItem(capturePage, '#view-cropped');
-  await waitForNaturalWidth(capturePage, Math.round(full.w / 2));
+  await waitForNaturalWidth(capturePage, Math.round(full.w / 2), 1);
   await dragRect(capturePage, { xPct: 0.25, yPct: 0.25 }, { xPct: 0.75, yPct: 0.75 });
   await clickMoreMenuItem(capturePage, '#view-cropped');
-  await waitForNaturalWidth(capturePage, Math.round(full.w / 4));
+  await waitForNaturalWidth(capturePage, Math.round(full.w / 4), 1);
 
   await capturePage.locator('#reset').click();
   await waitForNaturalWidth(capturePage, full.w);
@@ -292,7 +295,7 @@ test('view cropped: Undo of a Reset brings the whole crop stack back', async ({
   // One Undo lands back at the twice-cropped image with the box
   // still on it — Reset is a single step, not a hole in the history.
   await undo.click();
-  await waitForNaturalWidth(capturePage, Math.round(full.w / 4));
+  await waitForNaturalWidth(capturePage, Math.round(full.w / 4), 1);
   expect(await readEditKinds(capturePage)).toEqual(['rect']);
 
   // And the restored history keeps unwinding from there, so the
@@ -301,7 +304,7 @@ test('view cropped: Undo of a Reset brings the whole crop stack back', async ({
   // the quarter-size one), then that crop's own add op, then the
   // first `viewCrop` marker.
   await undo.click();
-  await waitForNaturalWidth(capturePage, Math.round(full.w / 2));
+  await waitForNaturalWidth(capturePage, Math.round(full.w / 2), 1);
   expect(await readEditKinds(capturePage)).toEqual(['rect', 'crop']);
   await undo.click();
   expect(await readEditKinds(capturePage)).toEqual(['rect']);

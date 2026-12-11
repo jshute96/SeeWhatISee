@@ -1991,7 +1991,8 @@ def main(argv):
     # --watch --loop is consumed live (Claude Code's Monitor turns each
     # stdout line into its own notification), so a record held in a
     # buffer until exit is a record the agent never sees.
-    sys.stdout.reconfigure(line_buffering=True)
+    # Plain newlines, which Windows otherwise turns into CR LF.
+    sys.stdout.reconfigure(line_buffering=True, newline="\n")
     # Output to a pipe on Windows defaults to a legacy code page, which
     # can't hold every character a page title can.
     if sys.stdout.encoding.lower().replace("-", "") != "utf8":

@@ -2,6 +2,7 @@
 // and Server talk to each other inside the same Node process — no stdio,
 // no spawning a binary.
 
+import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -51,13 +52,14 @@ function appendRecord(dir, rec) {
   fs.appendFileSync(logPath, JSON.stringify(rec) + '\n');
 }
 
-async function setup({ records = [], watchDefaultTimeoutMs = 150 } = {}) {
+async function setup({ records = [], watchDefaultTimeoutMs = 150, leaseRefreshMs } = {}) {
   const dir = tmpdir();
   if (records.length > 0) writeLog(dir, records);
   const server = createServer({
     sourceDir: dir,
     watchDefaultTimeoutMs,
     watchMaxTimeoutMs: 5_000,
+    leaseRefreshMs,
   });
   const client = new Client({ name: 'test', version: '0' });
   const [clientT, serverT] = InMemoryTransport.createLinkedPair();
@@ -1142,6 +1144,15 @@ function requestStop(dir, session) {
   );
 }
 
+/** Wait for the server to act on a stop request, which it then deletes. */
+async function stopAnswered(dir) {
+  const deadline = Date.now() + 5_000;
+  while (fs.existsSync(path.join(dir, STOP_FILE))) {
+    assert.ok(Date.now() < deadline, 'the stop request was not answered');
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
 /** The `stopped` field a watch result carries when the watch was ended. */
 function stoppedReason(res) {
   const blocks = res.content.filter((c) => c.type === 'text');
@@ -1296,12 +1307,12 @@ test('a subscription holds the session until it ends', async () => {
 });
 
 test('a stopped subscription is reported on the next stream read', async () => {
-  const ctx = await setup({ records: [record()] });
+  const ctx = await setup({ records: [record()], leaseRefreshMs: 500 });
   try {
     await ctx.client.subscribeResource({ uri: STREAM_URI });
     const { sessionStarted } = readStatus(ctx.dir);
     requestStop(ctx.dir, sessionStarted);
-    await new Promise((r) => setTimeout(r, 300));
+    await stopAnswered(ctx.dir);
 
     // The doorbell carries no payload, so the answer rides on the read it
     // wakes — and is reported once.
@@ -1309,6 +1320,21 @@ test('a stopped subscription is reported on the next stream read', async () => {
     assert.equal(JSON.parse(first.contents[0].text).stopped, true);
     const second = await ctx.client.readResource({ uri: `${STREAM_URI}?after=` });
     assert.equal(JSON.parse(second.contents[0].text).stopped, undefined);
+  } finally {
+    await ctx.cleanup();
+  }
+});
+
+test('a stop request is noticed even if fs.watch misses it', async (t) => {
+  // A watcher that never reports anything.
+  t.mock.method(fs, 'watch', () =>
+    Object.assign(new EventEmitter(), { close() {}, unref() {} }));
+  const ctx = await setup({ records: [record()], leaseRefreshMs: 100 });
+  try {
+    await ctx.client.subscribeResource({ uri: STREAM_URI });
+    requestStop(ctx.dir, readStatus(ctx.dir).sessionStarted);
+    await stopAnswered(ctx.dir);
+    assert.equal(readStatus(ctx.dir), null);
   } finally {
     await ctx.cleanup();
   }
@@ -1426,7 +1452,9 @@ test('a real watch script takes the slot without signalling the server', async (
     const mine = readStatus(ctx.dir).sessionStarted;
     assert.equal(readStatus(ctx.dir).pid, process.pid);
 
-    watcher = spawn(script, ['--watch', '--loop', '--directory', ctx.dir], { stdio: 'ignore' });
+    // Windows can't start a `.py` file directly.
+    watcher = spawn('python3', [script, '--watch', '--loop', '--directory', ctx.dir],
+      { stdio: 'ignore' });
     await new Promise((r) => setTimeout(r, 1_500));
 
     // This process is still here — the assertion is simply that the test

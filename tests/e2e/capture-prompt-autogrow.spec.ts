@@ -16,18 +16,17 @@
 import { test, expect } from '../fixtures/extension';
 import { openDetailsFlow } from './details-helpers';
 
-// Heights where the old code reproduced. What makes them special is
-// that `fitImage` leaves the page with no vertical slack there, which
-// is the precondition for the measurement to raise a page scrollbar —
-// the `noSlack` assertion below fails loudly if a layout change ever
-// moves them out of that band.
+// Window heights to test, in pixels above the shortest one where the
+// page still fits with the test's text in the prompt. In these, the old
+// code reproduced: `fitImage` leaves the page with no vertical slack,
+// which is the precondition for the measurement to raise a page
+// scrollbar. The `slack` assertion below fails if that stops being true.
 //
-// The band's floor is the shortest viewport where the page still
-// fits with the prompt grown to its cap, so it moves whenever the
-// tool palette gets taller — the palette column, not the image, sets
-// the page's minimum height. The More button's cluster gap raised it
-// by 14px (760 → 774), so both heights step up by the same amount.
-const VIEWPORT_HEIGHTS = [774, 794];
+// The shortest height is measured, because it depends on the platform's
+// fonts: the tool palette's height sets it, not the image's.
+const ABOVE_SHORTEST = [1, 21];
+
+const TEXT = 'x'.repeat(200);
 
 type Sample = {
   len: number;
@@ -53,7 +52,16 @@ test('prompt textarea grows monotonically and matches its content', async ({
     getServiceWorker,
   );
 
-  for (const height of VIEWPORT_HEIGHTS) {
+  // In a window too short for the page, the page is as tall as it has to be.
+  await capturePage.setViewportSize({ width: 1421, height: 400 });
+  const shortest = await capturePage.evaluate((text) => {
+    const ta = document.getElementById('prompt-text') as HTMLTextAreaElement;
+    ta.value = text;
+    ta.dispatchEvent(new Event('input'));
+    return document.documentElement.scrollHeight;
+  }, TEXT);
+
+  for (const height of ABOVE_SHORTEST.map((extra) => shortest + extra)) {
     await capturePage.setViewportSize({ width: 1421, height });
     await capturePage.evaluate(() => {
       const ta = document.getElementById('prompt-text') as HTMLTextAreaElement;
@@ -115,13 +123,13 @@ test('prompt textarea grows monotonically and matches its content', async ({
     // A single unbroken run wraps at an exact character boundary,
     // which is what walks the box across the wrap point one character
     // at a time.
-    await capturePage.keyboard.type('x'.repeat(200), { delay: 0 });
+    await capturePage.keyboard.type(TEXT, { delay: 0 });
 
     const samples: Sample[] = await capturePage.evaluate(
       () => (window as Window & { __samples?: Sample[] }).__samples!,
     );
     // Guards against dropped input events silently emptying the run.
-    expect(samples.length).toBe(200);
+    expect(samples.length).toBe(TEXT.length);
 
     const { row, cap } = await capturePage.evaluate(() => {
       const cs = getComputedStyle(document.getElementById('prompt-text')!);

@@ -177,6 +177,10 @@ Linux, macOS and Windows.
 - `tests/unit/skill-wrappers.test.mjs` runs the skill wrappers the way
   an agent does on each platform: bash (3.2 on macOS, Git Bash on
   Windows), and on Windows also PowerShell starting Git Bash.
+- The `script-*.spec.ts` tests start scripts with `scriptCommand` from
+  `tests/fixtures/run-script.ts`, since Windows can't run a `.py` or
+  `.sh` file directly. Tests that need Unix signals or file permissions
+  are skipped there.
 
 ## Practical devtools-console workflow
 

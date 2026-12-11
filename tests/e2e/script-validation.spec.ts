@@ -1,10 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { spawnSync } from 'node:child_process';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const SCRIPT = path.resolve(__dirname, '../../scripts/SeeWhatISee.py');
+import { SCRIPT, scriptCommand } from '../fixtures/run-script';
 
 // SeeWhatISee.py refuses nonsense flag combinations rather than
 // silently no-op'ing them. These tests pin that behavior so a
@@ -12,7 +8,7 @@ const SCRIPT = path.resolve(__dirname, '../../scripts/SeeWhatISee.py');
 // session ("I passed --after but nothing came out!").
 
 function run(args: string[]): { stdout: string; stderr: string; exitCode: number } {
-  const result = spawnSync(SCRIPT, [...args], {
+  const result = spawnSync(...scriptCommand(SCRIPT, args), {
     timeout: 5_000,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],

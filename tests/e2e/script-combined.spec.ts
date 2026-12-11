@@ -3,10 +3,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { fileURLToPath } from 'node:url';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const SCRIPT = path.resolve(__dirname, '../../scripts/SeeWhatISee.py');
+import { SCRIPT, scriptCommand } from '../fixtures/run-script';
 
 // SeeWhatISee.py runs combinable actions in a fixed order: --stop,
 // then --get-latest, then --watch. These tests pin both that order
@@ -18,7 +15,7 @@ const SCRIPT = path.resolve(__dirname, '../../scripts/SeeWhatISee.py');
 // ---- Helpers ---------------------------------------------------------------
 
 function run(args: string[]): { stdout: string; stderr: string; exitCode: number } {
-  const result = spawnSync(SCRIPT, [...args], {
+  const result = spawnSync(...scriptCommand(SCRIPT, args), {
     timeout: 5_000,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -35,7 +32,7 @@ function startProc(args: string[]): {
   output: () => string;
   kill: () => void;
 } {
-  const proc = spawn(SCRIPT, [...args], {
+  const proc = spawn(...scriptCommand(SCRIPT, args), {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const chunks: Buffer[] = [];
@@ -85,9 +82,9 @@ test.beforeEach(() => {
 test.afterEach(() => {
   // Kill any watcher that might still be running.
   try {
-    spawnSync(SCRIPT, ['--stop', '--directory', tmpDir], { timeout: 3000 });
+    spawnSync(...scriptCommand(SCRIPT, ['--stop', '--directory', tmpDir]), { timeout: 3000 });
   } catch { /* ok */ }
-  fs.rmSync(tmpDir, { recursive: true, force: true });
+  fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5 });
 });
 
 // ---- Tests -----------------------------------------------------------------
@@ -337,13 +334,12 @@ test.describe('SeeWhatISee.py --watch --catch-up-one --copy-to-dir', () => {
       );
 
       const r = spawnSync(
-        SCRIPT,
-        [
+        ...scriptCommand(SCRIPT, [
           '--watch', '--catch-up-one',
           '--after', '2026-04-09T12:00:00.000Z',
           '--directory', tmpDir,
           '--copy-to-dir', targetDir,
-        ],
+        ]),
         { timeout: 5_000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
       );
       expect(r.status).toBe(0);

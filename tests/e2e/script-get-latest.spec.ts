@@ -3,17 +3,14 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { fileURLToPath } from 'node:url';
+import { SCRIPT, scriptCommand } from '../fixtures/run-script';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-// All actions go through the unified backend; --get-latest is the
+// --get-latest is the
 // implicit default but pass it explicitly for clarity.
-const SCRIPT = path.resolve(__dirname, '../../scripts/SeeWhatISee.py');
-
 function run(
   args: string[], opts?: { cwd?: string },
 ): { stdout: string; stderr: string; exitCode: number } {
-  const result = spawnSync(SCRIPT, ['--get-latest', ...args], {
+  const result = spawnSync(...scriptCommand(SCRIPT, ['--get-latest', ...args]), {
     timeout: 5_000,
     encoding: 'utf8',
     cwd: opts?.cwd,
@@ -53,7 +50,7 @@ test.describe('SeeWhatISee.py --get-latest', () => {
     expect(r.exitCode).toBe(0);
 
     const parsed = JSON.parse(r.stdout.trim());
-    expect(parsed.screenshot.filename).toBe(`${tmpDir}/screenshot-20260409-120000-001.png`);
+    expect(parsed.screenshot.filename).toBe(path.join(tmpDir, 'screenshot-20260409-120000-001.png'));
     // The nested `hasHighlights` flag passes through the rewrite untouched.
     expect(parsed.screenshot.hasHighlights).toBe(true);
     expect(parsed.timestamp).toBe('2026-04-09T12:00:00.001Z');
@@ -71,7 +68,7 @@ test.describe('SeeWhatISee.py --get-latest', () => {
     expect(r.exitCode).toBe(0);
 
     const parsed = JSON.parse(r.stdout.trim());
-    expect(parsed.contents.filename).toBe(`${tmpDir}/contents-20260409-120000-000.html`);
+    expect(parsed.contents.filename).toBe(path.join(tmpDir, 'contents-20260409-120000-000.html'));
   });
 
   test('absolutizes both screenshot and contents', () => {
@@ -86,16 +83,18 @@ test.describe('SeeWhatISee.py --get-latest', () => {
     expect(r.exitCode).toBe(0);
 
     const parsed = JSON.parse(r.stdout.trim());
-    expect(parsed.screenshot.filename).toBe(`${tmpDir}/screenshot-20260409-120000-000.png`);
-    expect(parsed.contents.filename).toBe(`${tmpDir}/contents-20260409-120000-000.html`);
+    expect(parsed.screenshot.filename).toBe(path.join(tmpDir, 'screenshot-20260409-120000-000.png'));
+    expect(parsed.contents.filename).toBe(path.join(tmpDir, 'contents-20260409-120000-000.html'));
     // The nested `isEdited` flag passes through the rewrite untouched.
     expect(parsed.contents.isEdited).toBe(true);
   });
 
   test('does not double-absolutize already-absolute paths', () => {
+    // `resolve` adds the drive that an absolute path has on Windows.
+    const filename = path.resolve('/already/absolute/screenshot.png');
     writeLog(tmpDir, [{
       timestamp: '2026-04-09T12:00:00.000Z',
-      screenshot: { filename: '/already/absolute/screenshot.png' },
+      screenshot: { filename },
       url: 'http://example.com/page0',
     }]);
 
@@ -103,7 +102,7 @@ test.describe('SeeWhatISee.py --get-latest', () => {
     expect(r.exitCode).toBe(0);
 
     const parsed = JSON.parse(r.stdout.trim());
-    expect(parsed.screenshot.filename).toBe('/already/absolute/screenshot.png');
+    expect(parsed.screenshot.filename).toBe(filename);
   });
 
   test('returns the last record when log has multiple entries', () => {
@@ -124,7 +123,7 @@ test.describe('SeeWhatISee.py --get-latest', () => {
     expect(r.exitCode).toBe(0);
 
     const parsed = JSON.parse(r.stdout.trim());
-    expect(parsed.screenshot.filename).toBe(`${tmpDir}/screenshot-20260409-120000-001.png`);
+    expect(parsed.screenshot.filename).toBe(path.join(tmpDir, 'screenshot-20260409-120000-001.png'));
     expect(parsed.timestamp).toBe('2026-04-09T12:00:00.001Z');
   });
 
@@ -132,7 +131,7 @@ test.describe('SeeWhatISee.py --get-latest', () => {
     // Windows pipes default to a code page with no emoji or Japanese.
     const title = 'Party 🎉 日本';
     writeLog(tmpDir, [{ timestamp: '2026-04-09T12:00:00.000Z', title }]);
-    const r = spawnSync(SCRIPT, ['--directory', tmpDir], {
+    const r = spawnSync(...scriptCommand(SCRIPT, ['--directory', tmpDir]), {
       encoding: 'utf8',
       env: { ...process.env, PYTHONIOENCODING: 'cp1252' },
     });
@@ -184,7 +183,7 @@ test.describe('SeeWhatISee.py --get-latest', () => {
     expect(r.exitCode).toBe(0);
 
     const parsed = JSON.parse(r.stdout.trim());
-    expect(parsed.screenshot.filename).toBe(`${tmpDir}/screenshot-20260409-120000-001.png`);
+    expect(parsed.screenshot.filename).toBe(path.join(tmpDir, 'screenshot-20260409-120000-001.png'));
     fs.rmSync(cfgDir, { recursive: true, force: true });
   });
 });

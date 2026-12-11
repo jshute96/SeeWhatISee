@@ -542,6 +542,13 @@ wrappers.
   `py`, and uses the first that runs Python 3. Which of those exist
   depends on how Python was installed, and Windows has a placeholder
   `python3` that only prints how to install it.
+- **Paths in arguments:** when Git Bash starts a Windows program, it
+  rewrites arguments that look like Unix paths. That would turn a search
+  for `/r/aww` into one for `C:/Program Files/Git/r/aww`.
+  - The launcher turns this off with `MSYS2_ARG_CONV_EXCL`.
+  - It converts the script's own path and the values of `--directory` and
+    `--copy-to-dir` itself. A new option that takes a path has to be
+    added there too.
 - **Line endings:** `.gitattributes` in each release repo keeps LF in
   the scripts, which Git for Windows otherwise converts to CRLF.
 - **Stop and takeover** go through files rather than signals; see

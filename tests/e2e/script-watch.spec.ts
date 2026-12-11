@@ -1,12 +1,10 @@
 import { test as base, expect } from '@playwright/test';
-import { spawn, execSync, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { fileURLToPath } from 'node:url';
+import { NO_FILE_MODES, SCRIPT, WINDOWS, jsonPath, scriptCommand } from '../fixtures/run-script';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const SCRIPT = path.resolve(__dirname, '../../scripts/SeeWhatISee.py');
 // The Claude /see-what-i-see-watch wrapper is a thin
 // `exec SeeWhatISee.py --watch --loop "$@"` script. These tests inline
 // just the --watch action so they exercise the unified backend
@@ -22,13 +20,20 @@ const test = base;
 
 // ---- Helpers ---------------------------------------------------------------
 
+/**
+ * Why a test is skipped on Windows, where killing a process gives it no
+ * chance to clean up and the script can't signal another one. The
+ * "without signals" tests cover what happens there instead.
+ */
+const NEEDS_SIGNALS = 'needs Unix signals';
+
 /** Start a watch invocation and collect its combined stdout+stderr. */
 function startWatch(args: string[], opts?: { cwd?: string }): {
   proc: ChildProcess;
   output: () => string;
   kill: () => void;
 } {
-  const proc = spawn(SCRIPT, [...WATCH_PREFIX, ...args], {
+  const proc = spawn(...scriptCommand(SCRIPT, [...WATCH_PREFIX, ...args]), {
     stdio: ['ignore', 'pipe', 'pipe'],
     cwd: opts?.cwd,
   });
@@ -93,7 +98,7 @@ function waitForPattern(
 function runScript(
   script: string, args: string[], opts?: { cwd?: string; env?: Record<string, string> },
 ): { stdout: string; stderr: string; exitCode: number } {
-  const result = spawnSync(script, [...args], {
+  const result = spawnSync(...scriptCommand(script, args), {
     timeout: 5_000,
     encoding: 'utf8',
     cwd: opts?.cwd,
@@ -222,8 +227,8 @@ test.beforeEach(() => {
 
 test.afterEach(() => {
   // Kill any watcher left behind.
-  try { execSync(`${SCRIPT} --stop --directory ${tmpDir}`, { timeout: 3000 }); } catch { /* ok */ }
-  fs.rmSync(tmpDir, { recursive: true, force: true });
+  spawnSync(...scriptCommand(SCRIPT, ['--stop', '--directory', tmpDir]), { timeout: 3000 });
+  fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5 });
 });
 
 // ---- Functional tests ------------------------------------------------------
@@ -261,9 +266,8 @@ test.describe('SeeWhatISee.py --watch', () => {
   });
 
   test('errors when watch directory cannot be created', () => {
-    // /dev/null is a character device, so mkdir -p cannot make it into
-    // a directory or create a child under it.
-    const r = runWatch(['--directory', '/dev/null/path']);
+    // Nothing can be created under a file.
+    const r = runWatch(['--directory', path.join(tmpDir, 'log.json', 'path')]);
     expect(r.exitCode).not.toBe(0);
     expect(r.stderr).toContain('cannot create watch directory');
   });
@@ -286,7 +290,7 @@ test.describe('SeeWhatISee.py --watch', () => {
     const { screenshot } = simulateCapture(tmpDir, 1);
     const exitCode = await waitForExit(watch.proc, 5_000);
     expect(exitCode).toBe(0);
-    expect(watch.output()).toContain(`${tmpDir}/${screenshot}`);
+    expect(watch.output()).toContain(jsonPath(tmpDir, screenshot));
   });
 
   test('loop mode: works when log.json does not exist yet', async () => {
@@ -299,11 +303,11 @@ test.describe('SeeWhatISee.py --watch', () => {
 
     // Two captures in sequence — loop should emit both.
     const { screenshot: s1 } = simulateCapture(tmpDir, 1);
-    await waitForPattern(watch.output, `${tmpDir}/${s1}`, 1, 5_000);
+    await waitForPattern(watch.output, jsonPath(tmpDir, s1), 1, 5_000);
 
     await new Promise((r) => setTimeout(r, 1200));
     const { screenshot: s2 } = simulateCapture(tmpDir, 2);
-    await waitForPattern(watch.output, `${tmpDir}/${s2}`, 1, 5_000);
+    await waitForPattern(watch.output, jsonPath(tmpDir, s2), 1, 5_000);
 
     watch.kill();
   });
@@ -324,7 +328,7 @@ test.describe('SeeWhatISee.py --watch', () => {
     const { screenshot } = simulateCapture(tmpDir, 1);
     const exitCode = await waitForExit(watch.proc, 5_000);
     expect(exitCode).toBe(0);
-    expect(watch.output()).toContain(`${tmpDir}/${screenshot}`);
+    expect(watch.output()).toContain(jsonPath(tmpDir, screenshot));
   });
 
   test('loop mode: keeps watching when log.json is removed mid-run', async () => {
@@ -338,12 +342,12 @@ test.describe('SeeWhatISee.py --watch', () => {
 
     // First capture after rm: file is recreated.
     const { screenshot: s1 } = simulateCapture(tmpDir, 1);
-    await waitForPattern(watch.output, `${tmpDir}/${s1}`, 1, 5_000);
+    await waitForPattern(watch.output, jsonPath(tmpDir, s1), 1, 5_000);
 
     // Second capture: loop still running.
     await new Promise((r) => setTimeout(r, 1200));
     const { screenshot: s2 } = simulateCapture(tmpDir, 2);
-    await waitForPattern(watch.output, `${tmpDir}/${s2}`, 1, 5_000);
+    await waitForPattern(watch.output, jsonPath(tmpDir, s2), 1, 5_000);
 
     watch.kill();
   });
@@ -361,7 +365,7 @@ test.describe('SeeWhatISee.py --watch', () => {
     expect(exitCode).toBe(0);
 
     const out = watch.output();
-    expect(out).toContain(`${tmpDir}/${screenshot}`);
+    expect(out).toContain(jsonPath(tmpDir, screenshot));
   });
 
   test('once mode: output contains absolute paths', async () => {
@@ -373,7 +377,7 @@ test.describe('SeeWhatISee.py --watch', () => {
     expect(exitCode).toBe(0);
 
     const parsed = JSON.parse(watch.output().trim());
-    expect(parsed.screenshot.filename).toBe(`${tmpDir}/${fakeRecord(1).screenshot}`);
+    expect(parsed.screenshot.filename).toBe(path.join(tmpDir, fakeRecord(1).screenshot));
   });
 
   test('loop mode: emits on 3 captures', async () => {
@@ -397,7 +401,7 @@ test.describe('SeeWhatISee.py --watch', () => {
     const out = watch.output();
 
     for (const fn of screenshots) {
-      expect(out).toContain(`${tmpDir}/${fn}`);
+      expect(out).toContain(jsonPath(tmpDir, fn));
     }
   });
 
@@ -419,7 +423,7 @@ test.describe('SeeWhatISee.py --watch', () => {
 
     const out = watch.output();
     for (const fn of screenshots) {
-      expect(out).toContain(`${tmpDir}/${fn}`);
+      expect(out).toContain(jsonPath(tmpDir, fn));
     }
   });
 
@@ -442,7 +446,7 @@ test.describe('SeeWhatISee.py --watch', () => {
     const out = watch.output();
     expect(out).not.toContain(fakeRecord(0).screenshot);
     for (const { screenshot } of added) {
-      expect(out).toContain(`${tmpDir}/${screenshot}`);
+      expect(out).toContain(jsonPath(tmpDir, screenshot));
     }
   });
 
@@ -466,7 +470,7 @@ test.describe('SeeWhatISee.py --watch', () => {
 
     const out = watch.output();
     for (const { screenshot } of added) {
-      expect(out).toContain(`${tmpDir}/${screenshot}`);
+      expect(out).toContain(jsonPath(tmpDir, screenshot));
     }
   });
 
@@ -485,7 +489,7 @@ test.describe('SeeWhatISee.py --watch', () => {
 
     expect(await waitForExit(watch.proc, 5_000)).toBe(0);
     const out = watch.output();
-    expect(out).toContain(`${tmpDir}/${added[0].screenshot}`);
+    expect(out).toContain(jsonPath(tmpDir, added[0].screenshot));
     expect(out).not.toContain(added[1].screenshot);
   });
 
@@ -519,7 +523,7 @@ test.describe('SeeWhatISee.py --watch', () => {
     }
 
     expect(records.map((r) => r.screenshot.filename))
-      .toEqual(burst.map((b) => `${tmpDir}/${b.screenshot}`));
+      .toEqual(burst.map((b) => path.join(tmpDir, b.screenshot)));
   });
 
   test('--after with pending captures emits them immediately', async () => {
@@ -535,15 +539,15 @@ test.describe('SeeWhatISee.py --watch', () => {
     const after0 = runWatch(['--after', r0.timestamp, '--directory', tmpDir]);
     expect(after0.exitCode).toBe(0);
     expect(after0.stderr).toContain('2 pending captures');
-    expect(after0.stdout).toContain(`${tmpDir}/${r1.screenshot}`);
-    expect(after0.stdout).toContain(`${tmpDir}/${r2.screenshot}`);
+    expect(after0.stdout).toContain(jsonPath(tmpDir, r1.screenshot));
+    expect(after0.stdout).toContain(jsonPath(tmpDir, r2.screenshot));
     expect(after0.stdout).not.toContain(r0.screenshot);
 
     // --after record 1: should show 1 pending (record 2).
     const after1 = runWatch(['--after', r1.timestamp, '--directory', tmpDir]);
     expect(after1.exitCode).toBe(0);
     expect(after1.stderr).toContain('1 pending capture:');
-    expect(after1.stdout).toContain(`${tmpDir}/${r2.screenshot}`);
+    expect(after1.stdout).toContain(jsonPath(tmpDir, r2.screenshot));
 
     // --after record 2: nothing pending — script would block, so verify
     // it doesn't exit immediately.
@@ -576,7 +580,7 @@ test.describe('SeeWhatISee.py --watch', () => {
     const after = runWatch(['--after', r1.timestamp, '--directory', tmpDir]);
     expect(after.exitCode).toBe(0);
     expect(after.stderr).toContain('1 pending capture:');
-    expect(after.stdout).toContain(`${tmpDir}/${r3.screenshot}`);
+    expect(after.stdout).toContain(jsonPath(tmpDir, r3.screenshot));
     expect(after.stdout).not.toContain(dup.screenshot);
   });
 
@@ -592,12 +596,12 @@ test.describe('SeeWhatISee.py --watch', () => {
     const watch = startWatch(['--after', r0.timestamp, '--loop', '--directory', tmpDir]);
 
     // Wait for the pending capture to appear in the output.
-    await waitForPattern(watch.output, `${tmpDir}/${r1.screenshot}`, 1, 5_000);
+    await waitForPattern(watch.output, jsonPath(tmpDir, r1.screenshot), 1, 5_000);
 
     // Verify it emitted the pending capture.
     const out1 = watch.output();
     expect(out1).toContain('1 pending capture:');
-    expect(out1).toContain(`${tmpDir}/${r1.screenshot}`);
+    expect(out1).toContain(jsonPath(tmpDir, r1.screenshot));
 
     // The process should still be running (loop mode).
     expect(watch.proc.exitCode).toBeNull();
@@ -605,11 +609,11 @@ test.describe('SeeWhatISee.py --watch', () => {
     // Now simulate another capture and verify the watcher picks it up.
     await new Promise((r) => setTimeout(r, 1200));
     const { screenshot: fn2 } = simulateCapture(tmpDir, 2);
-    await waitForPattern(watch.output, `${tmpDir}/${fn2}`, 1, 5_000);
+    await waitForPattern(watch.output, jsonPath(tmpDir, fn2), 1, 5_000);
 
     watch.kill();
     const out2 = watch.output();
-    expect(out2).toContain(`${tmpDir}/${fn2}`);
+    expect(out2).toContain(jsonPath(tmpDir, fn2));
   });
 
   test('single-shot mode: records are pure JSONL with no blank separator', () => {
@@ -637,7 +641,7 @@ test.describe('SeeWhatISee.py --watch', () => {
     const s2 = fakeRecord(2).screenshot;
 
     const watch = startWatch(['--after', r0.timestamp, '--loop', '--directory', tmpDir]);
-    await waitForPattern(watch.output, `${tmpDir}/${s2}`, 1, 5_000);
+    await waitForPattern(watch.output, jsonPath(tmpDir, s2), 1, 5_000);
     watch.kill();
     await waitForExit(watch.proc, 3_000);
 
@@ -660,7 +664,7 @@ test.describe('SeeWhatISee.py --watch', () => {
     await new Promise((r) => setTimeout(r, 1200));
 
     const { screenshot: s1 } = simulateCapture(tmpDir, 1);
-    await waitForPattern(watch.output, `${tmpDir}/${s1}`, 1, 5_000);
+    await waitForPattern(watch.output, jsonPath(tmpDir, s1), 1, 5_000);
 
     // The first record was emitted; the loop must NOT have exited.
     expect(watch.proc.exitCode).toBeNull();
@@ -668,7 +672,7 @@ test.describe('SeeWhatISee.py --watch', () => {
     // A second capture must also be picked up — i.e. the loop kept going.
     await new Promise((r) => setTimeout(r, 1200));
     const { screenshot: s2 } = simulateCapture(tmpDir, 2);
-    await waitForPattern(watch.output, `${tmpDir}/${s2}`, 1, 5_000);
+    await waitForPattern(watch.output, jsonPath(tmpDir, s2), 1, 5_000);
     expect(watch.proc.exitCode).toBeNull();
 
     watch.kill();
@@ -689,7 +693,7 @@ test.describe('SeeWhatISee.py --watch', () => {
     const watch = startWatch([
       '--after', r0.timestamp, '--loop', '--print_selection', '--directory', tmpDir,
     ]);
-    await waitForPattern(watch.output, `${tmpDir}/${s2}`, 1, 5_000);
+    await waitForPattern(watch.output, jsonPath(tmpDir, s2), 1, 5_000);
     watch.kill();
     await waitForExit(watch.proc, 3_000);
 
@@ -720,7 +724,7 @@ test.describe('SeeWhatISee.py --watch', () => {
     const { screenshot } = simulateCapture(tmpDir, 1);
     const exitCode = await waitForExit(watch.proc, 5_000);
     expect(exitCode).toBe(0);
-    expect(watch.output()).toContain(`${tmpDir}/${screenshot}`);
+    expect(watch.output()).toContain(jsonPath(tmpDir, screenshot));
   });
 
   test('loop mode: clearing the log does not emit; subsequent captures do', async () => {
@@ -736,12 +740,12 @@ test.describe('SeeWhatISee.py --watch', () => {
 
     // Capture after clear — should be emitted.
     const { screenshot: s1 } = simulateCapture(tmpDir, 1);
-    await waitForPattern(watch.output, `${tmpDir}/${s1}`, 1, 5_000);
+    await waitForPattern(watch.output, jsonPath(tmpDir, s1), 1, 5_000);
 
     // Second capture — loop continues.
     await new Promise((r) => setTimeout(r, 1200));
     const { screenshot: s2 } = simulateCapture(tmpDir, 2);
-    await waitForPattern(watch.output, `${tmpDir}/${s2}`, 1, 5_000);
+    await waitForPattern(watch.output, jsonPath(tmpDir, s2), 1, 5_000);
 
     watch.kill();
   });
@@ -766,7 +770,7 @@ test.describe('SeeWhatISee.py --watch', () => {
     // the selection file's contents, and another blank line before
     // record 2's JSON line.
     const block =
-      `"selection":{"filename":"${tmpDir}/${r1.selection}"},` +
+      `"selection":{"filename":"${jsonPath(tmpDir, r1.selection)}"},` +
       `"url":"http://example.com/page1"}\n` +
       `\n` +
       `Selection:\n` +
@@ -777,7 +781,7 @@ test.describe('SeeWhatISee.py --watch', () => {
     // blank line — it ends the JSONL stream on its own line.
     const r2Line =
       `{"timestamp":"${r2Info.timestamp}","screenshot":` +
-      `{"filename":"${tmpDir}/${r2Info.screenshot}"},` +
+      `{"filename":"${jsonPath(tmpDir, r2Info.screenshot)}"},` +
       `"url":"http://example.com/page2"}\n`;
     expect(r.stdout.endsWith(r2Line)).toBe(true);
   });
@@ -812,8 +816,8 @@ test.describe('SeeWhatISee.py --watch', () => {
     expect(exitCode).toBe(0);
 
     const out = watch.output();
-    expect(out).toContain(`${tmpDir}/${cap.screenshot}`);
-    expect(out).toContain(`${tmpDir}/${cap.selection}`);
+    expect(out).toContain(jsonPath(tmpDir, cap.screenshot));
+    expect(out).toContain(jsonPath(tmpDir, cap.selection));
     expect(out).toContain('Selection:');
     expect(out).toContain(selBody);
   });
@@ -840,6 +844,7 @@ test.describe('SeeWhatISee.py --watch', () => {
 test.describe('SeeWhatISee.py --watch concurrency', () => {
   test.setTimeout(30_000);
   test('pidfile is created and cleaned up on exit', async () => {
+    test.skip(WINDOWS, NEEDS_SIGNALS);
     const pidfile = path.join(tmpDir, '.watch.pid');
 
     const watch = startWatch(['--directory', tmpDir]);
@@ -978,6 +983,7 @@ test.describe('SeeWhatISee.py --watch stop protocol', () => {
   }
 
   test('publishes a status file while watching and clears it on exit', async () => {
+    test.skip(WINDOWS, NEEDS_SIGNALS);
     const watch = startWatch(['--directory', tmpDir]);
     await new Promise((r) => setTimeout(r, 500));
 
@@ -1062,6 +1068,7 @@ test.describe('SeeWhatISee.py --watch stop protocol', () => {
   });
 
   test('a watcher that ignores the stop signal is killed anyway', async () => {
+    test.skip(WINDOWS, NEEDS_SIGNALS);
     // The escalation path: SIGUSR1, then SIGTERM, then SIGKILL. Stand
     // in for a wedged watcher with a process that ignores the first
     // two, and claim the slot on its behalf.
@@ -1164,6 +1171,7 @@ test.describe('SeeWhatISee.py --watch stop protocol', () => {
   });
 
   test('--stop still falls back to the pidfile for an older watcher', async () => {
+    test.skip(WINDOWS, NEEDS_SIGNALS);
     // What a watcher from a version that publishes no status file
     // leaves behind: a pidfile, and nothing else.
     const sleeper = spawn('sleep', ['300'], { stdio: 'ignore' });
@@ -1182,6 +1190,7 @@ test.describe('SeeWhatISee.py --watch stop protocol', () => {
   });
 
   test('a dead status file does not mask a live older watcher', async () => {
+    test.skip(WINDOWS, NEEDS_SIGNALS);
     // The cross-version case the pidfile exists for: a new watcher was
     // SIGKILLed (its status file survives, naming a corpse), then an
     // older-version watcher took the slot and knows only the pidfile.
@@ -1397,6 +1406,7 @@ test.describe('SeeWhatISee.py --watch stop protocol', () => {
   });
 
   test('a killed --loop watcher leaves its place, but no lease', async () => {
+    test.skip(WINDOWS, NEEDS_SIGNALS);
     const watch = startWatch(['--loop', '--directory', tmpDir]);
     await new Promise((r) => setTimeout(r, 500));
     const capture = simulateCapture(tmpDir, 1);
@@ -1437,6 +1447,7 @@ test.describe('SeeWhatISee.py --watch stop protocol', () => {
     });
 
   test('--stop after a kill stops the --resume run', async () => {
+    test.skip(WINDOWS, NEEDS_SIGNALS);
     simulateCapture(tmpDir, 1);
     const first = startWatch(['--loop', '--directory', tmpDir]);
     await expect.poll(() => readStatus()?.resumeAfter).toBeTruthy();
@@ -1464,8 +1475,7 @@ test.describe('SeeWhatISee.py --watch stop protocol', () => {
   });
 
   test('--resume waits for a log that cannot be read at first', async () => {
-    test.skip(process.platform === 'win32' || process.getuid?.() === 0,
-      'needs file permissions that apply to this user');
+    test.skip(NO_FILE_MODES, 'needs file permissions that apply to this user');
     simulateCapture(tmpDir, 1);
     const log = path.join(tmpDir, 'log.json');
     const first = startWatch(['--loop', '--directory', tmpDir]);
@@ -1489,8 +1499,7 @@ test.describe('SeeWhatISee.py --watch stop protocol', () => {
   });
 
   test('a log that cannot be read for a moment loses and repeats nothing', async () => {
-    test.skip(process.platform === 'win32' || process.getuid?.() === 0,
-      'needs file permissions that apply to this user');
+    test.skip(NO_FILE_MODES, 'needs file permissions that apply to this user');
     simulateCapture(tmpDir, 1);
     const log = path.join(tmpDir, 'log.json');
     const watch = startWatch(['--loop', '--directory', tmpDir]);
@@ -1652,7 +1661,7 @@ test.describe('SeeWhatISee.py --watch paused captures', () => {
     const r = runWatch(['--after', r0.timestamp, '--directory', tmpDir]);
     expect(r.exitCode).toBe(0);
     expect(r.stderr).toContain('1 pending capture:');
-    expect(r.stdout).toContain(`${tmpDir}/${wanted.screenshot}`);
+    expect(r.stdout).toContain(jsonPath(tmpDir, wanted.screenshot));
     expect(r.stdout).not.toContain(paused.screenshot);
   });
 
@@ -1711,7 +1720,7 @@ test.describe('SeeWhatISee.py --watch deleted captures', () => {
     const r = runWatch(['--after', r1.timestamp, '--directory', tmpDir]);
     expect(r.exitCode).toBe(0);
     expect(r.stderr).not.toContain('not found');
-    expect(r.stdout).toContain(`${tmpDir}/${wanted.screenshot}`);
+    expect(r.stdout).toContain(jsonPath(tmpDir, wanted.screenshot));
   });
 
   test('a deletion while watching does not wake the agent', async () => {
@@ -1791,7 +1800,8 @@ test.describe('without signals (as on Windows)', () => {
   const NO_SIGNALS = [
     '-c',
     'import runpy, signal, sys\n'
-    + 'del signal.SIGUSR1, signal.SIGUSR2\n'
+    + 'for name in ("SIGUSR1", "SIGUSR2"):\n'
+    + '    if hasattr(signal, name): delattr(signal, name)\n'
     + 'sys.argv = sys.argv[1:]\n'
     + 'runpy.run_path(sys.argv[0], run_name="__main__")\n',
     SCRIPT,
@@ -1824,7 +1834,7 @@ test.describe('without signals (as on Windows)', () => {
   });
   test.afterEach(() => {
     for (const proc of running.splice(0)) proc.kill('SIGKILL');
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
   });
 
   test('--stop stops a running watch', async () => {

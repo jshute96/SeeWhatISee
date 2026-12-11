@@ -402,6 +402,9 @@ whoever was watching is told:
   record. The server notices the record no longer names its session and
   ends its watch, rather than two watchers running on one log.
 
+The server learns of these file changes from `fs.watch`. It also checks
+each time it refreshes its lease, in case `fs.watch` missed one.
+
 What the client sees, since MCP has no exit codes:
 
 - A `watch` call in flight returns normally with `"stopped"` set —

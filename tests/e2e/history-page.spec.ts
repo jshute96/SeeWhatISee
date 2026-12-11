@@ -20,6 +20,7 @@
 
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
+import path from 'node:path';
 import { type Page, type Worker } from '@playwright/test';
 import { test, expect } from '../fixtures/extension';
 import { readCaptureLog, resetCaptureState, seedCaptureLog } from '../fixtures/files';
@@ -935,12 +936,18 @@ async function logPathOf(sw: Worker): Promise<string> {
   return p;
 }
 
+/** The `file://` URL the extension builds for a path. */
+function fileUrl(file: string): string {
+  const slashed = file.replaceAll('\\', '/');
+  return `file://${slashed.startsWith('/') ? '' : '/'}${slashed}`;
+}
+
 /** Chrome's completed download records for the file at `path`. */
-async function downloadRecordsFor(sw: Worker, path: string): Promise<number> {
+async function downloadRecordsFor(sw: Worker, file: string): Promise<number> {
   return await sw.evaluate(async (p) => {
     const items = await chrome.downloads.search({ filename: p });
     return items.length;
-  }, path);
+  }, file);
 }
 
 test('Delete removes a capture\'s files, tombstones its record, and forgets the downloads', async ({
@@ -967,9 +974,9 @@ test('Delete removes a capture\'s files, tombstones its record, and forgets the 
   }[];
   expect(before).toHaveLength(1);
   const logPath = await logPathOf(sw);
-  const dir = logPath.slice(0, logPath.lastIndexOf('/'));
-  const shot = `${dir}/${before[0].screenshot!.filename}`;
-  const html = `${dir}/${before[0].contents!.filename}`;
+  const dir = path.dirname(logPath);
+  const shot = path.join(dir, before[0].screenshot!.filename);
+  const html = path.join(dir, before[0].contents!.filename);
   await expect.poll(() => existsSync(shot)).toBe(true);
   expect(existsSync(html)).toBe(true);
   // A real capture leaves Chrome a download record per file.
@@ -996,7 +1003,7 @@ test('Delete removes a capture\'s files, tombstones its record, and forgets the 
   // Each name links to the file (a look before deciding), and its Copy
   // button puts the absolute path on the clipboard.
   const shotItem = dialog.locator('#delete-dialog-files li').nth(0);
-  await expect(shotItem.locator('a')).toHaveAttribute('href', `file://${shot}`);
+  await expect(shotItem.locator('a')).toHaveAttribute('href', fileUrl(shot));
   await expect(shotItem.locator('a')).toHaveAttribute('target', '_blank');
   await installClipboardSpy(historyPage);
   const copyBtn = shotItem.locator('.copy-btn');
@@ -1041,8 +1048,8 @@ test('Delete falls back to writing over a file Chrome has no record of', async (
   // Chrome a record by downloading an empty file over it first.
   const sw = await getServiceWorker();
   const logPath = await seedCaptureLog(sw, SEED as unknown as Record<string, unknown>[]);
-  const dir = logPath.slice(0, logPath.lastIndexOf('/'));
-  const orphan = `${dir}/${SEED[2].screenshot!.filename}`;
+  const dir = path.dirname(logPath);
+  const orphan = path.join(dir, SEED[2].screenshot!.filename);
   writeFileSync(orphan, 'not really a png');
   expect(await downloadRecordsFor(sw, orphan)).toBe(0);
 
@@ -1085,8 +1092,8 @@ test('Delete takes a file another record still names, which then shows deleted',
       url: 'https://example.com/second', title: 'Second', prompt: 'reopened' },
   ];
   const logPath = await seedCaptureLog(sw, records);
-  const dir = logPath.slice(0, logPath.lastIndexOf('/'));
-  writeFileSync(`${dir}/${shared}`, 'shared bytes');
+  const dir = path.dirname(logPath);
+  writeFileSync(path.join(dir, shared), 'shared bytes');
 
   const historyPage = await extensionContext.newPage();
   await openHistory(historyPage, extensionId);
@@ -1099,7 +1106,7 @@ test('Delete takes a file another record still names, which then shows deleted',
 
   await expect(rows).toHaveCount(1);
   await expect(rows.nth(0).locator('.page-cell .title')).toHaveText('First');
-  expect(existsSync(`${dir}/${shared}`)).toBe(false);
+  expect(existsSync(path.join(dir, shared))).toBe(false);
   await expect(rows.nth(0).locator('.shot-cell .deleted-mark')).toHaveText('(deleted)');
 
   // Deleting that row too: its prompt shows the gone file the way the
@@ -1121,11 +1128,11 @@ test('Delete drops a record out of a history file, and the file once it is empty
 }) => {
   const sw = await getServiceWorker();
   const logPath = await seedCaptureLog(sw, [SEED[2]] as unknown as Record<string, unknown>[]);
-  const dir = logPath.slice(0, logPath.lastIndexOf('/'));
+  const dir = path.dirname(logPath);
   // Two history files, seeded straight to disk the way the flush writes
   // them (one record per line). The older one holds a single record.
-  const older = `${dir}/history-20260101-000000-000.json`;
-  const newer = `${dir}/history-20260102-000000-000.json`;
+  const older = path.join(dir, 'history-20260101-000000-000.json');
+  const newer = path.join(dir, 'history-20260102-000000-000.json');
   writeFileSync(older, JSON.stringify(SEED[0]) + '\n');
   // The newer file holds two records, so deleting one rewrites it —
   // twice, to check the download list keeps only the latest write.
@@ -1180,23 +1187,23 @@ for (const listing of ['listed', 'unlistable'] as const) {
   }) => {
     const sw = await getServiceWorker();
     const logPath = await seedCaptureLog(sw, [SEED[2]] as unknown as Record<string, unknown>[]);
-    const dir = logPath.slice(0, logPath.lastIndexOf('/'));
-    const sub = `${dir}/old`;
+    const dir = path.dirname(logPath);
+    const sub = path.join(dir, 'old');
     mkdirSync(sub, { recursive: true });
     try {
       // Straight to disk, so Chrome has no record of either file: only
       // the index knows about them.
       const single = 'old/history-20260101-000000-000.json';
       const pair = 'old/history-20260102-000000-000.json';
-      writeFileSync(`${dir}/${single}`, JSON.stringify(SEED[0]) + '\n');
+      writeFileSync(path.join(dir, single), JSON.stringify(SEED[0]) + '\n');
       const extra = { ...SEED[1], timestamp: '2026-01-03T04:04:05.000Z', title: 'Beta again' };
-      writeFileSync(`${dir}/${pair}`, JSON.stringify(SEED[1]) + '\n' + JSON.stringify(extra) + '\n');
-      const indexPath = `${dir}/history-files.json`;
+      writeFileSync(path.join(dir, pair), JSON.stringify(SEED[1]) + '\n' + JSON.stringify(extra) + '\n');
+      const indexPath = path.join(dir, 'history-files.json');
       writeFileSync(indexPath, JSON.stringify([single, pair]));
-      if (listing === 'unlistable') await sw.evaluate(DENY_LISTING, dir);
+      if (listing === 'unlistable') await sw.evaluate(DENY_LISTING, fileUrl(dir));
 
       const historyPage = await extensionContext.newPage();
-      if (listing === 'unlistable') await historyPage.addInitScript(DENY_LISTING, dir);
+      if (listing === 'unlistable') await historyPage.addInitScript(DENY_LISTING, fileUrl(dir));
       await openHistory(historyPage, extensionId);
       const rows = historyPage.locator('#rows tr');
       await expect(rows).toHaveCount(1);
@@ -1209,7 +1216,7 @@ for (const listing of ['listed', 'unlistable'] as const) {
       await rows.nth(1).locator('.delete-btn').click();
       await historyPage.locator('#delete-dialog .delete-confirm').click();
       await expect(rows).toHaveCount(3);
-      expect(readFileSync(`${dir}/${pair}`, 'utf8')).toBe(JSON.stringify(SEED[1]) + '\n');
+      expect(readFileSync(path.join(dir, pair), 'utf8')).toBe(JSON.stringify(SEED[1]) + '\n');
 
       // The only record in the other file: the file goes, and so does
       // its index entry.
@@ -1217,7 +1224,7 @@ for (const listing of ['listed', 'unlistable'] as const) {
       await rows.nth(2).locator('.delete-btn').click();
       await historyPage.locator('#delete-dialog .delete-confirm').click();
       await expect(rows).toHaveCount(2);
-      await expect.poll(() => existsSync(`${dir}/${single}`)).toBe(false);
+      await expect.poll(() => existsSync(path.join(dir, single))).toBe(false);
       expect(JSON.parse(readFileSync(indexPath, 'utf8'))).toEqual([pair]);
       // `log.json` held neither record.
       expect(await readCaptureLog(sw)).toEqual([SEED[2]]);
@@ -1304,8 +1311,8 @@ test('deleting the newest capture keeps the loaded history rows', async ({
   // never re-read, so every older row vanished.
   const sw = await getServiceWorker();
   const logPath = await seedCaptureLog(sw, [SEED[2]] as unknown as Record<string, unknown>[]);
-  const dir = logPath.slice(0, logPath.lastIndexOf('/'));
-  writeFileSync(`${dir}/history-20260101-000000-000.json`,
+  const dir = path.dirname(logPath);
+  writeFileSync(path.join(dir, 'history-20260101-000000-000.json'),
     JSON.stringify(SEED[0]) + '\n' + JSON.stringify(SEED[1]) + '\n');
   await sw.evaluate((ts) => chrome.storage.session.set({
     lastCaptureFiles: { timestamp: ts, screenshot: 'screenshot-20260104-030405-000.png' },
@@ -1347,14 +1354,14 @@ test('deleting the newest capture keeps the loaded history rows', async ({
  * still in place (an idled-out service worker would otherwise take the
  * listing path and pass for the wrong reason).
  */
-const DENY_LISTING = (dir: string) => {
+const DENY_LISTING = (dirUrl: string) => {
   const orig = fetch;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const g = globalThis as any;
   g.__deniedListings = 0;
   g.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    if (url.startsWith('file://') && decodeURIComponent(url).replace(/\/$/, '').endsWith(dir)) {
+    if (url.startsWith('file://') && decodeURIComponent(url).replace(/\/$/, '') === dirUrl) {
       g.__deniedListings += 1;
       return Promise.reject(new TypeError('Failed to fetch'));
     }
@@ -1363,14 +1370,14 @@ const DENY_LISTING = (dir: string) => {
 };
 
 /** Count `file://` fetches of the capture directory itself. */
-const COUNT_LISTINGS = (dir: string) => {
+const COUNT_LISTINGS = (dirUrl: string) => {
   const orig = fetch;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const g = globalThis as any;
   g.__listings = 0;
   g.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    if (url.startsWith('file://') && decodeURIComponent(url).replace(/\/$/, '').endsWith(dir)) {
+    if (url.startsWith('file://') && decodeURIComponent(url).replace(/\/$/, '') === dirUrl) {
       g.__listings += 1;
     }
     return orig(input, init);
@@ -1400,21 +1407,21 @@ test('Delete and older captures still work when the directory cannot be listed',
 }) => {
   const sw = await getServiceWorker();
   const logPath = await seedCaptureLog(sw, [SEED[2]] as unknown as Record<string, unknown>[]);
-  const dir = logPath.slice(0, logPath.lastIndexOf('/'));
+  const dir = path.dirname(logPath);
   // Written through the SW, so it has a download record: that is all
   // the fallback has to find it by.
   const history = 'history-20260101-000000-000.json';
   await seedCaptureFile(sw, history, JSON.stringify(SEED[0]) + '\n');
   // A file one of the records names, so the delete has one to remove.
-  writeFileSync(`${dir}/${SEED[0].screenshot!.filename}`, 'png bytes');
+  writeFileSync(path.join(dir, SEED[0].screenshot!.filename), 'png bytes');
   // Straight to disk, so Chrome has no record of it: the documented
   // blind spot of the fallback. It stays invisible throughout.
   const unknown = `history-20251231-000000-000.json`;
-  writeFileSync(`${dir}/${unknown}`, JSON.stringify(SEED[1]) + '\n');
-  await sw.evaluate(DENY_LISTING, dir);
+  writeFileSync(path.join(dir, unknown), JSON.stringify(SEED[1]) + '\n');
+  await sw.evaluate(DENY_LISTING, fileUrl(dir));
 
   const historyPage = await extensionContext.newPage();
-  await historyPage.addInitScript(DENY_LISTING, dir);
+  await historyPage.addInitScript(DENY_LISTING, fileUrl(dir));
   await openHistory(historyPage, extensionId);
   const rows = historyPage.locator('#rows tr');
   await expect(rows).toHaveCount(1);
@@ -1436,14 +1443,14 @@ test('Delete and older captures still work when the directory cannot be listed',
   await historyPage.locator('#delete-dialog .delete-confirm').click();
 
   await expect(rows).toHaveCount(1);
-  expect(existsSync(`${dir}/${SEED[0].screenshot!.filename}`)).toBe(false);
+  expect(existsSync(path.join(dir, SEED[0].screenshot!.filename))).toBe(false);
   // The whole history file went with it: it held nothing else.
-  await expect.poll(() => existsSync(`${dir}/${history}`)).toBe(false);
+  await expect.poll(() => existsSync(path.join(dir, history))).toBe(false);
   // `log.json` never held that record, so it is untouched.
   expect(await readCaptureLog(sw)).toEqual([SEED[2]]);
   // The unseen history file is left exactly as it was: not read, not
   // rewritten, not deleted.
-  expect(readFileSync(`${dir}/${unknown}`, 'utf8')).toBe(JSON.stringify(SEED[1]) + '\n');
+  expect(readFileSync(path.join(dir, unknown), 'utf8')).toBe(JSON.stringify(SEED[1]) + '\n');
 
   // The other row's screenshot was never written, and with no listing
   // to ask, the dialog's own probe says so: no link, no path to copy.
@@ -1474,10 +1481,10 @@ test('a delete reads the directory listing a handful of times, not per file', as
   // than once per question (`openDirectory`).
   const sw = await getServiceWorker();
   const logPath = await seedCaptureLog(sw, SEED as unknown as Record<string, unknown>[]);
-  const dir = logPath.slice(0, logPath.lastIndexOf('/'));
-  writeFileSync(`${dir}/${SEED[1].contents!.filename}`, '<html></html>');
-  writeFileSync(`${dir}/${SEED[1].selection!.filename}`, 'selected');
-  await sw.evaluate(COUNT_LISTINGS, dir);
+  const dir = path.dirname(logPath);
+  writeFileSync(path.join(dir, SEED[1].contents!.filename), '<html></html>');
+  writeFileSync(path.join(dir, SEED[1].selection!.filename), 'selected');
+  await sw.evaluate(COUNT_LISTINGS, fileUrl(dir));
 
   const historyPage = await extensionContext.newPage();
   await openHistory(historyPage, extensionId);
