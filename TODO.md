@@ -131,25 +131,6 @@ What it costs:
 
 ### Pending docs for features not released yet
 
-* **Older captures stay findable on ChromeOS after clearing download
-  history** — the extension now keeps a `history-files.json` index of
-  its history files in the capture folder.
-
-* **Mac keyboard shortcuts** — `⌘+Enter` submits, and `⌘+click` on the
-  *Capture* and *Ask* buttons closes the tab. The README's `Alt`
-  shortcuts are `⌃+Option` on a Mac; `Option` alone also works outside
-  text fields.
-
-* **Saved HTML snapshots keep the page's doctype and say where they
-  came from** — saved HTML files now start like a Chrome-saved page:
-  the page's `<!DOCTYPE>` plus a `<!-- saved from url=... -->` line
-  (visible in Edit HTML, removable there). Selection HTML files get the
-  page's doctype too.
-
-* **Windows support for the skills** — they need Python 3 and
-  [Git for Windows](https://git-scm.com/downloads/win). (The release
-  repos' READMEs already cover this.)
-
 ### Not documented
 
 * Help buttons

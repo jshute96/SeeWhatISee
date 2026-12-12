@@ -122,7 +122,8 @@ While viewing a chatbot page, the toolbar context menu lets you **Set this tab a
 
 #### Keyboard and mouse shortcuts
 
-(`⌘` is the `Ctrl` equivalent on Mac for all shortcuts.)
+> [!NOTE]
+> On a Mac, `⌘` replaces `Ctrl` in all shortcuts, and `⌃+Option` replaces `Alt`. `Option` alone also works outside text fields.
 
 ##### Activating SeeWhatISee
 
@@ -177,6 +178,9 @@ You can configure:
 ### Coding agent skills (for Claude Code, etc.)
 
 These skills read captures straight from `~/Downloads/SeeWhatISee/`.
+They need Python 3, and on Windows,
+[Git for Windows](https://git-scm.com/downloads/win).
+
 Install them for
 [Claude Code](#claude-code-plugin),
 [Google Antigravity](#antigravity-plugin) or
