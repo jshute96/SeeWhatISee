@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  test,
+  test as base,
   expect,
   chromium,
   type Browser,
@@ -48,6 +48,32 @@ let SHARED_BROWSER: Browser | null = null;
 const SHARED_PAGES = new Map<string, Page>();
 /** Tabs this worker opened, as opposed to ones it found open. */
 const OPENED_PAGES = new Set<Page>();
+
+// Playwright makes a `/tmp/playwright-artifacts-*` dir (traces) for
+// each `connectOverCDP` and deletes it when the connection closes, so
+// a worker that exits while still connected leaks it. The worker
+// fixture below drops the connection at worker teardown, which leaves
+// the test browser and its tabs open.
+//
+// It must not run in an `afterAll`. The test runner records a trace
+// chunk for each hook and stops the chunk when the hook ends. Closing
+// the connection inside the hook removes the context first, so the
+// runner never stops that chunk, and each unstopped chunk leaks a
+// `/tmp/playwright-tracing-*` dir. Worker fixture teardown runs after
+// the runner has stopped all chunks.
+const test = base.extend<object, { disconnectSharedBrowser: void }>({
+  disconnectSharedBrowser: [
+    async ({}, use) => {
+      await use();
+      const browser = SHARED_BROWSER;
+      SHARED_BROWSER = null;
+      SHARED_PAGES.clear();
+      OPENED_PAGES.clear();
+      await browser?.close().catch(() => {});
+    },
+    { scope: 'worker', auto: true },
+  ],
+});
 
 export async function getSharedBrowser(providerLabel: string): Promise<Browser> {
   if (SHARED_BROWSER && SHARED_BROWSER.isConnected()) return SHARED_BROWSER;
@@ -164,9 +190,10 @@ export function runLiveSuite(provider: LiveProvider): void {
     // Navigate the cached page back to the provider's start URL so
     // that the *next* run (which gets a fresh `SHARED_PAGES` map)
     // finds it via the start-URL loop in `getSharedProviderPage` and
-    // skips `newPage`. We never close the page or the browser
-    // handle: closing them defeats the cache (next run pays N
-    // raises again).
+    // skips `newPage`. We never close the page: closing it defeats
+    // the cache (next run pays N raises again). The browser handle
+    // stays connected until worker teardown (see the
+    // `disconnectSharedBrowser` fixture).
     const page = SHARED_PAGES.get(provider.id);
     if (page && !page.isClosed()) {
       try {

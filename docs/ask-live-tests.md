@@ -199,6 +199,16 @@ goes to some lengths to keep that to a minimum:
   ChatGPT suites in the same `pnpm run test:live`.
 - `afterAll` navigates the cached page back to the start URL and
   leaves it open, so the *next* run finds it via the same loop.
+- A worker-scoped auto fixture disconnects with `browser.close()`
+  at worker teardown. This leaves the test browser and its tabs
+  open.
+  - Playwright creates a `/tmp/playwright-artifacts-*` dir (traces)
+    for each `connectOverCDP` and deletes it when the connection
+    closes. A worker that exits while still connected leaks the dir.
+  - The disconnect can't go in `afterAll`. The runner records a
+    trace chunk for each hook, and closing the connection inside
+    the hook means that chunk never stops. Each unstopped chunk
+    leaks a `/tmp/playwright-tracing-*` dir.
 
 This avoids window raises across most providers.
 

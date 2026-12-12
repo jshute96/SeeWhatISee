@@ -1,7 +1,7 @@
 // Unit tests for resolveSourceDir — the source-dir resolution that
 // mirrors SeeWhatISee.py.
 
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,9 +9,17 @@ import os from 'node:os';
 
 import { resolveSourceDir } from '../dist/server.js';
 
+const tmpDirs = [];
+
 function tmpdir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'swis-mcp-resolve-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swis-mcp-resolve-'));
+  tmpDirs.push(dir);
+  return dir;
 }
+
+after(() => {
+  for (const dir of tmpDirs) fs.rmSync(dir, { recursive: true, force: true });
+});
 
 test('explicit --directory beats everything', () => {
   const home = tmpdir();

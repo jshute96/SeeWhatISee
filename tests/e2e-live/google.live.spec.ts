@@ -24,7 +24,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  test,
+  test as base,
   expect,
   chromium,
   type Browser,
@@ -61,6 +61,22 @@ const TINY_PNG_DATA_URL =
 let SHARED_BROWSER: Browser | null = null;
 let SHARED_PAGE: Page | null = null;
 let askInjectSrc: string;
+
+// Drops the CDP connection at worker teardown so Playwright deletes
+// its `/tmp/playwright-artifacts-*` dir. See the matching fixture in
+// `lib/live-suite.ts` for why this can't be an `afterAll`.
+const test = base.extend<object, { disconnectBrowser: void }>({
+  disconnectBrowser: [
+    async ({}, use) => {
+      await use();
+      const browser = SHARED_BROWSER;
+      SHARED_BROWSER = null;
+      SHARED_PAGE = null;
+      await browser?.close().catch(() => {});
+    },
+    { scope: 'worker', auto: true },
+  ],
+});
 
 async function getBrowser(): Promise<Browser> {
   if (SHARED_BROWSER && SHARED_BROWSER.isConnected()) return SHARED_BROWSER;
