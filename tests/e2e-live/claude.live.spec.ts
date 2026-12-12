@@ -65,13 +65,13 @@ const claude: LiveProvider = {
   },
 
   imageAttachmentLocator(page: Page, filename: string): Locator {
-    // Image previews are `file-thumbnail` wrappers around an
-    // `<img>` whose `alt` is the filename — claude.ai used to put
-    // the filename on the wrapper's own `data-testid`, but no
-    // longer does. The `alt` is the only filename-tagged hook left.
-    return page.locator(ATTACHMENT_THUMBNAIL, {
-      has: page.locator(`img[alt="${filename}"]`),
-    });
+    // Image previews are `file-thumbnail` wrappers around an `<img>`.
+    // The filename is the image's `alt` in the older layout, and
+    // visually hidden text beside the image in the newer one.
+    const thumbnail = page.locator(ATTACHMENT_THUMBNAIL);
+    return thumbnail
+      .filter({ has: page.locator(`img[alt="${filename}"]`) })
+      .or(thumbnail.filter({ has: page.locator('img'), hasText: filename }));
   },
 
   fileAttachmentLocator(page: Page, filename: string): Locator {

@@ -63,6 +63,7 @@
       data-placeholder="Write a message…"
     ></div>
     <div class="attached-files" id="attached-files"></div>
+    <button type="button" aria-label="Add files" hidden>Add files</button>
     <button type="button" aria-label="Send message" disabled>Send message</button>
   </div>
 
@@ -84,7 +85,6 @@
       fileSettleMs: 50,
     };
 
-    const fileInput = document.querySelector('input[type="file"]');
     const editor = document.querySelector('[data-testid="chat-input"]');
     const submitBtn = document.querySelector('button[aria-label="Send message"]');
     const attachedList = document.getElementById('attached-files');
@@ -102,7 +102,20 @@
     // "Only K of N attachments were accepted …".
     const rejectMode = new URLSearchParams(location.search).get('reject');
 
-    fileInput.addEventListener('change', () => {
+    // `?not-ready-for-files` simulates ChatGPT's loading state: files
+    // are ignored until the page enables its upload button, which the
+    // test does by hand.
+    const addFilesBtn = document.querySelector('button[aria-label="Add files"]');
+    addFilesBtn.disabled = new URLSearchParams(location.search).has('not-ready-for-files');
+
+    // Listen on the document, as React does, so that a test can replace
+    // the input, and files set on a detached input are ignored.
+    document.addEventListener('change', (e) => {
+      const fileInput = e.target;
+      if (fileInput.type !== 'file') return;
+      if (addFilesBtn.disabled) return;
+      // Like ChatGPT, drop files set on a disabled input.
+      if (fileInput.disabled) return;
       const files = fileInput.files ? Array.from(fileInput.files) : [];
       for (const f of files) {
         // Push the entry synchronously so refreshSubmit() sees the

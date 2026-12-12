@@ -36,6 +36,7 @@
 
 import { test, expect } from '../fixtures/extension';
 import { waitForCaptureQuota } from '../fixtures/capture-quota';
+import { callBridge } from '../e2e-live/lib/bridge.js';
 import { ALT, dragRect, openDetailsFlow, seedSelection } from './details-helpers';
 import {
   clickExistingFakeClaudeItem,
@@ -789,6 +790,212 @@ test('ask: attachment-preview verification confirms each chip appeared', async (
   await openerPage.close();
 });
 
+test('ask: clears a restored draft until the user takes over', async ({
+  extensionContext,
+  fixtureServer,
+}) => {
+  const page = await extensionContext.newPage();
+  await page.goto(`${fixtureServer.baseUrl}/fake-claude.html`);
+  await page.addScriptTag({ path: 'dist/ask-inject.js' });
+  const editor = page.locator('[data-testid="chat-input"]');
+  // Text that arrives without a keystroke, like a restored draft,
+  // dictation or a context-menu paste.
+  const insert = (text: string) =>
+    editor.evaluate((el, t) => {
+      el.textContent = t;
+    }, text);
+  const selectors = {
+    fileInput: [],
+    submitButton: [],
+    textInput: ['[data-testid="chat-input"]'],
+  };
+
+  await insert('old draft');
+  await callBridge(page, 'clearComposer', { selectors });
+  await expect(editor).toHaveText('');
+  await insert('old draft again');
+  await expect(editor).toHaveText('');
+
+  // Ask's own clicks don't count as the user's.
+  await editor.evaluate((el) => el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
+  await insert('old draft again');
+  await expect(editor).toHaveText('');
+
+  await editor.click();
+  await insert('dictated text');
+  await page.waitForTimeout(200);
+  await expect(editor).toHaveText('dictated text');
+  await page.close();
+});
+
+test('ask: waits to attach files until the page is ready for them', async ({
+  extensionContext,
+  fixtureServer,
+  getServiceWorker,
+}) => {
+  // ChatGPT's file input exists before the page acts on it, and files
+  // set during that time are silently ignored. The page here also
+  // replaces its input once it's ready, so files set on the old one
+  // would be lost too.
+  const { openerPage, capturePage } = await openDetailsFlow(
+    extensionContext,
+    fixtureServer,
+    getServiceWorker,
+  );
+  const sw = await getServiceWorker();
+  await overrideAskProviders(sw, fixtureServer.baseUrl, {
+    selectors: {
+      attachmentPreview: ['span[data-testid="attachment-pill"]'],
+      notReadyForFiles: 'button[aria-label="Add files"]:disabled',
+    },
+  });
+  const claudePage = await extensionContext.newPage();
+  await claudePage.goto(`${fixtureServer.baseUrl}/fake-claude.html?not-ready-for-files`);
+  const waiting = claudePage.waitForEvent('console', {
+    predicate: (m) => m.text().includes('fileInput: matched'),
+  });
+
+  await configureCapture(capturePage, {
+    saveScreenshot: true,
+    saveHtml: false,
+    prompt: 'sent once ready',
+  });
+  await capturePage.locator('#ask-menu-btn').click();
+  await waitForAskMenuReady(capturePage);
+  await clickExistingFakeClaudeItem(capturePage);
+
+  // The runtime has found the file input, and is waiting for the page.
+  await waiting;
+  await claudePage.waitForTimeout(500);
+  await claudePage.evaluate(() => {
+    const input = document.querySelector('input[type="file"]')!;
+    input.replaceWith(input.cloneNode());
+    document.querySelector<HTMLButtonElement>('button[aria-label="Add files"]')!.disabled = false;
+  });
+
+  await expect(capturePage.locator('#ask-status')).toContainText('Sent', {
+    timeout: 10_000,
+  });
+  const state = await fakeClaudeState(claudePage);
+  expect(state.attachedFiles).toHaveLength(1);
+  expect(state.submitClicks).toBe(1);
+
+  await claudePage.close();
+  await openerPage.close();
+});
+
+test('ask: waits for a briefly disabled file input', async ({
+  extensionContext,
+  fixtureServer,
+  getServiceWorker,
+}) => {
+  const { openerPage, capturePage } = await openDetailsFlow(
+    extensionContext,
+    fixtureServer,
+    getServiceWorker,
+  );
+  const sw = await getServiceWorker();
+  await overrideAskProviders(sw, fixtureServer.baseUrl, {
+    selectors: {
+      attachmentPreview: ['span[data-testid="attachment-pill"]'],
+    },
+  });
+  const claudePage = await extensionContext.newPage();
+  await claudePage.goto(`${fixtureServer.baseUrl}/fake-claude.html`);
+  await claudePage.waitForFunction(() =>
+    Boolean((window as unknown as { __seeFakeClaude?: unknown }).__seeFakeClaude),
+  );
+  await claudePage.evaluate(() => {
+    document.querySelector<HTMLInputElement>('input[type="file"]')!.disabled = true;
+  });
+  const waiting = claudePage.waitForEvent('console', {
+    predicate: (m) => m.text().includes('fileInput: matched'),
+  });
+
+  await configureCapture(capturePage, {
+    saveScreenshot: true,
+    saveHtml: false,
+    prompt: 'sent once enabled',
+  });
+  await capturePage.locator('#ask-menu-btn').click();
+  await waitForAskMenuReady(capturePage);
+  await clickExistingFakeClaudeItem(capturePage);
+
+  await waiting;
+  await claudePage.waitForTimeout(500);
+  await claudePage.evaluate(() => {
+    document.querySelector<HTMLInputElement>('input[type="file"]')!.disabled = false;
+  });
+
+  await expect(capturePage.locator('#ask-status')).toContainText('Sent', {
+    timeout: 10_000,
+  });
+  const state = await fakeClaudeState(claudePage);
+  expect(state.attachedFiles).toHaveLength(1);
+  expect(state.submitClicks).toBe(1);
+
+  await claudePage.close();
+  await openerPage.close();
+});
+
+test('ask error: a disabled file input reports that the site is not accepting uploads', async ({
+  extensionContext,
+  fixtureServer,
+  getServiceWorker,
+}) => {
+  // ChatGPT disables its file inputs when a free account reaches its
+  // upload limit. The status names the cause instead of the generic
+  // "Attachment not accepted".
+  const { openerPage, capturePage } = await openDetailsFlow(
+    extensionContext,
+    fixtureServer,
+    getServiceWorker,
+  );
+  const sw = await getServiceWorker();
+  await overrideAskProviders(sw, fixtureServer.baseUrl, {
+    selectors: {
+      attachmentPreview: ['span[data-testid="attachment-pill"]'],
+    },
+  });
+  const claudePage = await extensionContext.newPage();
+  await claudePage.goto(`${fixtureServer.baseUrl}/fake-claude.html`);
+  await claudePage.waitForFunction(() =>
+    Boolean((window as unknown as { __seeFakeClaude?: unknown }).__seeFakeClaude),
+  );
+  await claudePage.evaluate(() => {
+    document.querySelector<HTMLInputElement>('input[type="file"]')!.disabled = true;
+    (
+      window as unknown as { __seeWhatISeeAskTuning?: Record<string, number> }
+    ).__seeWhatISeeAskTuning = { readyForFilesTimeoutMs: 300 };
+  });
+
+  // Two attachments: the second fails right after the first, without
+  // its own wait.
+  await configureCapture(capturePage, {
+    saveScreenshot: true,
+    saveHtml: true,
+    prompt: 'typed anyway',
+  });
+  await capturePage.locator('#ask-menu-btn').click();
+  await waitForAskMenuReady(capturePage);
+  const waits = trackLogs(claudePage, 'for the page to accept files');
+  await clickExistingFakeClaudeItem(capturePage);
+
+  const status = capturePage.locator('#ask-status');
+  await expect(status).toContainText(
+    "isn't accepting file uploads. Your account may have reached its upload limit.",
+    { timeout: 10_000 },
+  );
+  await expect(status).not.toContainText('Attachment');
+  const state = await fakeClaudeState(claudePage);
+  expect(state.attachedFiles).toHaveLength(0);
+  expect(state.submitClicks).toBe(0);
+  expect(waits).toHaveLength(1);
+
+  await claudePage.close();
+  await openerPage.close();
+});
+
 test('ask error: destination silently drops non-image attachment → HTML item fails individually', async ({
   extensionContext,
   fixtureServer,
@@ -1367,3 +1574,12 @@ test('ask: shift+ctrl chord keeps the page open (shift wins)', async ({
   await claudePage.close();
   await openerPage.close();
 });
+
+/** Collects the page's console messages that contain `text`. */
+function trackLogs(page: import('@playwright/test').Page, text: string): string[] {
+  const found: string[] = [];
+  page.on('console', (m) => {
+    if (m.text().includes(text)) found.push(m.text());
+  });
+  return found;
+}

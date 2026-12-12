@@ -1,8 +1,9 @@
 // ChatGPT-specific adapter for the Ask flow. Selectors target the
 // chatgpt.com web UI:
-//   - A hidden multi-file <input id="upload-files"> attached to the
-//     composer's "Add files" menu but already present in the initial
-//     DOM, so we can skip a preFileInputClicks chain.
+//   - A hidden multi-file <input> (`#upload-files` in the older
+//     layout) attached to the composer's "Add files" menu but already
+//     present in the initial DOM, so we can skip a preFileInputClicks
+//     chain.
 //   - A ProseMirror contenteditable for the prompt body — same engine
 //     Claude uses, so the existing typing pipeline is unchanged.
 //   - A Send button with a stable data-testid.
@@ -52,6 +53,10 @@ export const chatgptProvider: AskProvider = {
       // this input; it's already in the DOM at first paint, hidden
       // inside a `.hidden` wrapper.
       'input#upload-files',
+      // The newer layout has no fixed ID. Its "Attach files" input is
+      // the only one without an `accept` list; the ones beside it take
+      // only photos and videos.
+      'input[type="file"][multiple]:not([accept])',
       // Generic fallbacks for ID renames; both filter out the
       // image-only `#upload-photos` / `#upload-camera` inputs that
       // sit alongside `#upload-files`.
@@ -60,6 +65,7 @@ export const chatgptProvider: AskProvider = {
     ],
     textInput: [
       'div#prompt-textarea[contenteditable="true"]',
+      // The newer layout doesn't have the ID.
       'div.ProseMirror[contenteditable="true"]',
       'div[contenteditable="true"][role="textbox"]',
     ],
@@ -72,11 +78,18 @@ export const chatgptProvider: AskProvider = {
     // Verifies each attached file showed up as a chip after the
     // settle. Without this, a logged-out ChatGPT silently rejects
     // non-image uploads with a toast and we falsely report Sent.
-    // Single canonical wrapper, one match per attachment — the same
-    // selector the live test uses (`tests/e2e-live/chatgpt.live.spec.ts`).
+    // One wrapper per layout (older, then newer), one match per
+    // attachment. The live test uses these same selectors
+    // (`tests/e2e-live/chatgpt.live.spec.ts`).
     // Listing only the wrapper avoids double-counting (a chip also
     // contains a Remove button, an inner thumb, etc.) which would
     // mask partial-reject scenarios.
-    attachmentPreview: ['div[class*="group/file-tile"]'],
+    attachmentPreview: [
+      'div[class*="group/file-tile"]',
+      '[class*="group/composer-attachment"]',
+    ],
+    // The newer layout disables its "+" button until it can take files.
+    notReadyForFiles:
+      'button[aria-label="Add files and more"]:is(:disabled, [aria-disabled="true"])',
   },
 };

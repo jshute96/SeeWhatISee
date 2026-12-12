@@ -68,6 +68,10 @@ export interface AskWidgetItem {
   status: AskWidgetItemStatus;
   /** Filled when `status === 'error'`; surfaced in the row tooltip. */
   error?: string;
+  /** Set with `error` when the inject runtime knows the cause.
+   *  `uploadsDisabled` means the site's file input stayed disabled,
+   *  as on ChatGPT after a free account reaches its upload limit. */
+  errorCode?: 'uploadsDisabled';
 }
 
 /**
@@ -108,7 +112,8 @@ export interface AskWidgetRecord {
    *     accumulates" contract — see the `two prompt-only calls
    *     accumulate text` live test); AND
    *   - the provider has opted in via
-   *     {@link AskProvider.clearComposerOnEntry} (ChatGPT today). */
+   *     {@link AskProvider.clearComposerOnEntry} (ChatGPT and
+   *     Gemini today). */
   clearComposerOnEntry?: boolean;
   /** Monotonic counter incremented on every fresh Ask into the same
    *  tab. Lets the widget orchestrator detect and bail if a re-Ask
@@ -127,6 +132,7 @@ export interface AskInjectSelectorsLike {
   textInput: string[];
   submitButton: string[];
   attachmentPreview?: string[];
+  notReadyForFiles?: string;
 }
 
 function key(tabId: number): string {

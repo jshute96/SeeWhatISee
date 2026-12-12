@@ -1,9 +1,10 @@
 // Google-specific adapter for the Ask flow. Targets the google.com
 // homepage:
-//   - A hidden image-only file <input> already present in the initial
-//     DOM (driven by the "+" composer's "Upload image" menu item).
+//   - A hidden file <input> already present in the initial DOM (driven
+//     by the "+" composer's upload menu).
 //   - The main search `<textarea name="q">` for the prompt.
-//   - The "Google Search" submit button (`input[name="btnK"]`).
+//   - The "Google Search" submit button (`input[name="btnK"]`), or for
+//     some accounts an "AI Mode" button.
 //
 // Marked `newTabOnly: true` because Google Search isn't a chat
 // surface — submitting navigates to `/search?q=...` and reusing that
@@ -12,8 +13,8 @@
 // section, the toolbar Set/Unset entry doesn't engage on google.com
 // tabs, and a successful Google send doesn't write `askPin`.
 //
-// Restricted to `acceptedAttachmentKinds: ['image']` because the file
-// input only accepts `image/*`. HTML / selection attachments are
+// Restricted to `acceptedAttachmentKinds: ['image']` because Google's
+// uploads were built for images. HTML / selection attachments are
 // blocked by the Capture page's pre-send guard before they reach
 // the SW (same path Claude Code uses).
 
@@ -34,21 +35,24 @@ export const googleProvider: AskProvider = {
   iconFilename: 'google.ico',
   enabled: true,
   newTabOnly: true,
-  // Google's "Upload image" file input is `image/*` only; "Upload
-  // file" accepts `application/pdf,image/*`. We don't generate PDFs,
-  // and the wider input would silently drop HTML / selection too —
-  // surface that up front via the same pre-send-refusal path Claude
-  // Code uses.
+  // The older layout's "Upload image" input is `image/*` only, and its
+  // "Upload file" input accepts `application/pdf,image/*`. Either would
+  // silently drop HTML / selection, so refuse those up front, the same
+  // way as for Claude Code. (The newer layout's input has no `accept`
+  // list. Whether it handles HTML is untested.)
   acceptedAttachmentKinds: ['image'],
   selectors: {
-    // Both file inputs are already in the DOM at first paint (just
+    // The file inputs are already in the DOM at first paint (just
     // `hidden=""`), wired via Google's delegated `jsaction` so the
     // change event reaches its handlers without us opening the menu.
-    // Prefer the image-only input since `acceptedAttachmentKinds`
-    // already restricts the payload to images.
+    // The newer layout has a single input, the first one here. In the
+    // older one, prefer the image-only input since
+    // `acceptedAttachmentKinds` already restricts the payload to images.
     fileInput: [
+      'input[jsname="pvR4Pb"]',
       'input[jsname="wcaWdc"]',
       'input[type="file"][accept^="image"]',
+      'input[type="file"][multiple]',
     ],
     // The visible search field is a single-line `<textarea>` (Google
     // styles a real textarea with `rows="1"`). `execCommand('insertText')`
@@ -61,8 +65,9 @@ export const googleProvider: AskProvider = {
     // chat providers and is worth knowing if a future caller passes
     // structured prompts here.
     textInput: [
-      'textarea#APjFqb',
+      // The ID isn't stable, so it's only a fallback.
       'textarea[name="q"]',
+      'textarea#APjFqb',
     ],
     // The page renders two submit inputs (one inside the visible form
     // and a duplicate that shows once the user starts typing). Both
@@ -71,6 +76,10 @@ export const googleProvider: AskProvider = {
     submitButton: [
       'input[name="btnK"][type="submit"]',
       'button[aria-label="Google Search"]',
+      // Some accounts get a page without a search button. Its "AI Mode"
+      // button is a toggle (with `aria-pressed`) while the box is empty,
+      // and sends the prompt once there's something in it.
+      'button[jsname="Og0Znf"]:not([aria-pressed])',
     ],
   },
 };

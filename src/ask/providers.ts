@@ -95,6 +95,13 @@ export interface AskInjectSelectors {
    * container (would always be 1) or descendants (would over-count).
    */
   attachmentPreview?: string[];
+  /**
+   * Optional selector that matches while the page isn't ready to accept
+   * files, such as a disabled upload button. The runtime waits for it to
+   * stop matching before it sets the files. ChatGPT needs this: files
+   * set while the page is still loading are silently dropped.
+   */
+  notReadyForFiles?: string;
 }
 
 export interface AskProvider {
@@ -218,20 +225,18 @@ export interface AskProvider {
   newTabOnly?: boolean;
   /**
    * Opt in to the runtime's persistent draft-wipe behavior at the
-   * start of a fresh-tab Ask. Only ChatGPT needs this today: it
-   * re-renders unsent composer drafts from React state for some
-   * time after the page is otherwise "ready," which means a
-   * single up-front DOM clear isn't enough. When set, the widget
-   * dispatches a `clearComposer` bridge op before walking items,
-   * and the runtime installs a wide-scope MutationObserver on
+   * start of a fresh-tab Ask. ChatGPT and Gemini use this, since
+   * they restore unsent composer drafts in a new tab. ChatGPT
+   * re-renders them from React state for some time after the page
+   * is otherwise "ready," which means a single up-front DOM clear
+   * isn't enough. When set, the widget dispatches a
+   * `clearComposer` bridge op before walking items, and the
+   * runtime installs a wide-scope MutationObserver on
    * `document.documentElement` that re-clears any text that
-   * appears in the composer until the user's first trusted
-   * `keydown` disengages it.
+   * appears in the composer, until the user first types, clicks
+   * or drops something in the page.
    *
-   * Other chat providers (Claude, Gemini, Google) start with an
-   * empty composer on a fresh tab and don't need this extra
-   * machinery — leaving the field unset / false skips the bridge
-   * op entirely.
+   * Leaving the field unset / false skips the bridge op entirely.
    */
   clearComposerOnEntry?: boolean;
 }

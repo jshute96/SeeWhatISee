@@ -763,7 +763,7 @@ export async function sendToAi(
     // before Send accumulates" contract, and providers without a
     // draft-restore quirk don't need the extra bridge round-trip
     // (they always start a new tab on a clean composer). Today
-    // only ChatGPT sets `provider.clearComposerOnEntry` — see
+    // ChatGPT and Gemini set `provider.clearComposerOnEntry` — see
     // `docs/ask-on-web.md` for the workaround context.
     clearComposerOnEntry:
       destination.kind === 'newTab'

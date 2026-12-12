@@ -32,6 +32,7 @@ import {
 } from '@playwright/test';
 import { googleProvider } from '../../src/ask/google.js';
 import { driveBridge, type AskAttachment } from './lib/bridge.js';
+import { waitForComposer } from './lib/popups.js';
 
 const CDP_ENDPOINT = process.env.SEE_LIVE_CDP_ENDPOINT ?? 'http://127.0.0.1:9222';
 const REPO_ROOT = path.resolve(
@@ -47,7 +48,10 @@ const COMPOSER = SELECTORS.textInput[0];
 // selector set — the runtime never needs it — but it's the one
 // stable, non-obfuscated hook the page renders once it has accepted
 // an image, so the test uses it to confirm ingestion.
-const ATTACHMENT_CHIP = 'button[aria-label="Remove file attachment"]';
+// The newer layout also shows a labelled thumbnail, which can appear
+// first. Use `.first()`, since both can match for a single image.
+const ATTACHMENT_CHIP =
+  'button[aria-label="Remove file attachment"], img[alt="Thumbnail for file attachment"]';
 
 // 1×1 transparent PNG — smallest valid image, keeps Google's image-
 // search server-side traffic minimal.
@@ -61,7 +65,7 @@ let askInjectSrc: string;
 async function getBrowser(): Promise<Browser> {
   if (SHARED_BROWSER && SHARED_BROWSER.isConnected()) return SHARED_BROWSER;
   try {
-    SHARED_BROWSER = await chromium.connectOverCDP(CDP_ENDPOINT);
+    SHARED_BROWSER = await chromium.connectOverCDP(CDP_ENDPOINT, { timeout: 15_000 });
     return SHARED_BROWSER;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -108,9 +112,13 @@ async function openFreshGooglePage(): Promise<Page> {
   await page.bringToFront();
   // Fresh DOM each test — submitting in test 3 navigates to
   // `/search?...`, so without the goto subsequent runs would land on
-  // a results page with no `wcaWdc` file input.
+  // a results page without the homepage's file input.
   await page.goto(googleProvider.newTabUrl, { waitUntil: 'domcontentloaded' });
-  await expect(page.locator(COMPOSER)).toBeVisible({ timeout: 30_000 });
+  await waitForComposer(page, {
+    label: 'Google',
+    waitForComposerReady: (p) =>
+      expect(p.locator(COMPOSER)).toBeVisible({ timeout: 30_000 }),
+  });
   return page;
 }
 
@@ -167,17 +175,20 @@ test('Google: selectors match the real DOM', async () => {
 
   await expect(page.locator(SELECTORS.textInput[0])).toBeVisible();
 
-  // The "Google Search" submit button is in the initial DOM (unlike
-  // chat composers that lazy-render Send), so we can assert it
-  // directly without typing first.
-  let submitFound = false;
-  for (const sel of SELECTORS.submitButton) {
-    if ((await page.locator(sel).count()) > 0) {
-      submitFound = true;
-      break;
-    }
-  }
-  expect(submitFound, 'no submit-button selector matched').toBe(true);
+  // Some accounts only have a usable submit button once there's
+  // something in the box.
+  await page.locator(COMPOSER).fill('x');
+  await expect
+    .poll(
+      async () => {
+        for (const sel of SELECTORS.submitButton) {
+          if ((await page.locator(sel).count()) > 0) return true;
+        }
+        return false;
+      },
+      { timeout: 10_000, message: 'no submit-button selector matched' },
+    )
+    .toBe(true);
 });
 
 test('Google: image attaches, no submit', async () => {
@@ -190,19 +201,18 @@ test('Google: image attaches, no submit', async () => {
   // returns always sees 0. Snapshot the file list from inside a
   // `change` listener instead.
   //
-  // Google delegates its handler to an ancestor, so this listener —
-  // bound on the input itself — runs first. Note that's a property
-  // of Google's wiring, not a guarantee: the capture flag buys no
-  // priority against a listener bound on the same target, so if this
-  // ever starts reporting an empty list, check whether Google moved
-  // its handler onto the input.
-  await page.locator(SELECTORS.fileInput[0]).evaluate((el) => {
-    const input = el as HTMLInputElement;
+  // The listener is on `window`, in the capture phase, so it runs before
+  // Google's handlers and works for whichever input the runtime picks.
+  await page.evaluate(() => {
     const w = window as unknown as { __swisSeenFiles?: string[][] };
     w.__swisSeenFiles = [];
-    input.addEventListener(
+    window.addEventListener(
       'change',
-      () => w.__swisSeenFiles!.push([...(input.files ?? [])].map((f) => f.name)),
+      (e) => {
+        const input = e.target as HTMLInputElement;
+        if (input.type !== 'file') return;
+        w.__swisSeenFiles!.push([...(input.files ?? [])].map((f) => f.name));
+      },
       true,
     );
   });
@@ -231,7 +241,7 @@ test('Google: image attaches, no submit', async () => {
   // remove-attachment control once the upload is accepted. Asserting
   // this too means a silent server-side rejection can't pass just
   // because the input dispatch looked fine.
-  await expect(page.locator(ATTACHMENT_CHIP)).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator(ATTACHMENT_CHIP).first()).toBeVisible({ timeout: 10_000 });
 
   // Composer is empty — the runtime only attached the file, didn't
   // type anything.

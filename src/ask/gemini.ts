@@ -26,6 +26,10 @@ export const geminiProvider: AskProvider = {
   newTabUrl: 'https://gemini.google.com/app',
   iconFilename: 'gemini.svg',
   enabled: true,
+  // For some accounts, Gemini restores unsent text on the next load, and
+  // the prompt would be added after it. See the field's jsdoc on
+  // `AskProvider`.
+  clearComposerOnEntry: true,
   selectors: {
     // Gemini doesn't put a file input in the page until the user
     // opens its upload menu and picks "Upload files". We click those

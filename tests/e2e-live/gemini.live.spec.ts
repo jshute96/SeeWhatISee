@@ -10,7 +10,8 @@
 
 import { expect, type Locator, type Page } from '@playwright/test';
 import { geminiProvider } from '../../src/ask/gemini.js';
-import { runLiveSuite } from './lib/live-suite.js';
+import { clearRestoredDraft } from './lib/dom.js';
+import { runLiveSuite, testLeftoverDraft } from './lib/live-suite.js';
 import type { LiveProvider } from './lib/types.js';
 
 const SELECTORS = geminiProvider.selectors;
@@ -71,6 +72,11 @@ const gemini: LiveProvider = {
     });
   },
 
+  // For some accounts, Gemini restores unsent text on the next load.
+  async resetPage(page: Page): Promise<void> {
+    await clearRestoredDraft(page, SELECTORS.textInput[0]);
+  },
+
   imageAttachmentLocator(page: Page, filename: string): Locator {
     return chipByFilename(page, filename);
   },
@@ -97,3 +103,4 @@ const gemini: LiveProvider = {
 };
 
 runLiveSuite(gemini);
+testLeftoverDraft(gemini, geminiProvider.clearComposerOnEntry, { skipIfNotRestored: true });

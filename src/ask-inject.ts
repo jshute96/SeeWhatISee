@@ -21,6 +21,7 @@
     textInput: string[];
     submitButton: string[];
     attachmentPreview?: string[];
+    notReadyForFiles?: string;
   }
 
   // Hard wait used by autoSubmit: the AI's submit button stays
@@ -51,6 +52,10 @@
   // a spinner when the menu is genuinely wedged, since the widget's
   // `attachFile` bridge timeout has to clear this value.
   const PRE_CLICK_CHAIN_TIMEOUT_MS = 15000;
+  // How long to wait for `notReadyForFiles` to stop matching. ChatGPT
+  // takes about 1 s. After this, try anyway, in case the site changed
+  // what the selector matches.
+  const READY_FOR_FILES_TIMEOUT_MS = 5000;
   const POLL_INTERVAL_MS = 150;
 
   // Test-only tuning hook. If the target page sets
@@ -63,6 +68,7 @@
   interface AskTuning {
     fileSettleMs?: number;
     previewConfirmTimeoutMs?: number;
+    readyForFilesTimeoutMs?: number;
   }
   function tuning(): AskTuning {
     return (
@@ -202,10 +208,10 @@
   // hasn't mounted yet at clearComposer time is still caught when
   // it appears, and so a composer remount doesn't orphan the
   // observer. Stays alive across the entire run and into the
-  // post-run idle window, disconnecting only on the first trusted
-  // `keydown` (the user taking over). See `docs/ask-on-web.md`
-  // for why this exists — it's a workaround for ChatGPT injecting
-  // unsent drafts into the composer for several seconds after the
+  // post-run idle window, disconnecting only when the user types,
+  // clicks or drops something in the page. See `docs/ask-on-web.md`
+  // for why this exists — it's a workaround for sites that restore
+  // unsent drafts, which ChatGPT can do for several seconds after the
   // page is "ready."
   //
   // The `typePrompt` op disconnects the observer at entry so it
@@ -215,7 +221,10 @@
   // "is the composer's textContent empty?" early-return short-
   // circuits since attach doesn't put any text in the composer.
   let watchObserver: MutationObserver | null = null;
-  let watchKeydownListener: ((ev: KeyboardEvent) => void) | null = null;
+  // Events that show the user is taking over. `drop` is for text dragged
+  // in from another window.
+  const USER_INPUT_EVENTS = ['keydown', 'pointerdown', 'drop'];
+  let watchUserListener: ((ev: Event) => void) | null = null;
 
   function disconnectWatchObserver(reason: string): void {
     if (watchObserver) {
@@ -223,9 +232,11 @@
       watchObserver = null;
       log(`clearComposer: watch observer disconnected (${reason})`);
     }
-    if (watchKeydownListener) {
-      document.removeEventListener('keydown', watchKeydownListener, true);
-      watchKeydownListener = null;
+    if (watchUserListener) {
+      for (const type of USER_INPUT_EVENTS) {
+        document.removeEventListener(type, watchUserListener, true);
+      }
+      watchUserListener = null;
     }
   }
 
@@ -287,11 +298,11 @@
 
   /** Wipe the composer (best-effort) and install a wide-scope
    *  MutationObserver that re-wipes any text that re-appears, until
-   *  the first trusted user keystroke disengages it.
+   *  the user first types, clicks or drops something in the page.
    *
    *  Only called for providers that opted in via
    *  {@link AskProvider.clearComposerOnEntry} — today that's
-   *  ChatGPT only, as a workaround for its draft-restore behavior.
+   *  ChatGPT and Gemini, which restore unsent drafts.
    *  See `docs/ask-on-web.md` for the user-visible bug this exists
    *  to suppress. */
   async function clearComposer(selectors: AskSelectors): Promise<void> {
@@ -336,18 +347,19 @@
       subtree: true,
       characterData: true,
     });
-    // The user takes over with a real keystroke; programmatic
-    // mutations (our execCommand, ChatGPT's React-driven re-renders)
-    // don't fire `keydown`, so `isTrusted` is enough on its own.
-    // Listener on `document` (capture phase) so we disengage whenever
-    // the user types ANYWHERE in the page — close enough as a "user
-    // is interacting" signal, and works even if the composer isn't
-    // the focused element yet.
-    watchKeydownListener = (ev: KeyboardEvent): void => {
+    // Stop once the user does something in the page, so that text they
+    // enter isn't wiped. A click counts because it can lead to text
+    // without a keystroke, from a context-menu paste or a dictation
+    // button. Our own edits and clicks, and the site's re-renders, don't
+    // produce trusted events. Listening on `document` (capture phase)
+    // works even if the composer isn't focused yet.
+    watchUserListener = (ev: Event): void => {
       if (!ev.isTrusted) return;
-      disconnectWatchObserver('user keystroke');
+      disconnectWatchObserver(`user ${ev.type}`);
     };
-    document.addEventListener('keydown', watchKeydownListener, true);
+    for (const type of USER_INPUT_EVENTS) {
+      document.addEventListener(type, watchUserListener, true);
+    }
     log('clearComposer: wide-scope watch observer installed');
   }
 
@@ -441,6 +453,50 @@
       );
       if (!input) throw new Error('Could not find the file-upload input');
 
+      // Wait while the page isn't ready for files: the provider's
+      // `notReadyForFiles` selector matches, or the file input is
+      // disabled. Files set on a disabled input don't upload: ChatGPT
+      // drops them without an error.
+      // The disabled check picks the input the same way
+      // `waitForRankedLast` does, since the page may replace `input`.
+      const notReady = (): boolean => {
+        if (
+          selectors.notReadyForFiles &&
+          document.querySelector(selectors.notReadyForFiles)
+        ) {
+          return true;
+        }
+        for (const sel of selectors.fileInput) {
+          const els = document.querySelectorAll<HTMLInputElement>(sel);
+          if (els.length > 0) return els[els.length - 1].disabled;
+        }
+        return false;
+      };
+      if (notReady()) {
+        const start = Date.now();
+        const timeout = tuning().readyForFilesTimeoutMs ?? READY_FOR_FILES_TIMEOUT_MS;
+        while (notReady() && Date.now() - start < timeout) {
+          await delay(POLL_INTERVAL_MS);
+        }
+        log(`attachFiles: waited ${Date.now() - start}ms for the page to accept files`);
+        // Find the input again, in case the page replaced it while loading.
+        input = await waitForRankedLast<HTMLInputElement>(
+          'fileInput',
+          selectors.fileInput,
+          3000,
+        );
+        if (!input) throw new Error('Could not find the file-upload input');
+        // An input that stays disabled means the site has turned off
+        // uploads. ChatGPT does this when a free account reaches its
+        // upload limit. The code lets the widget show a clear message.
+        if (input.disabled) {
+          throw Object.assign(
+            new Error('The file-upload input is disabled.'),
+            { code: 'uploadsDisabled' },
+          );
+        }
+      }
+
       const dt = new DataTransfer();
       for (const f of files) dt.items.add(f);
       input.files = dt.files;
@@ -525,7 +581,7 @@
     // text to the composer's contenteditable, which is exactly
     // what the observer is configured to wipe. Disconnecting here
     // lets the prompt we type survive; the observer was already
-    // earning its keep on whatever ChatGPT injected before now.
+    // earning its keep on whatever draft the site restored before now.
     disconnectWatchObserver('typePrompt entry');
     if (!text) {
       log('typePrompt: empty prompt, skipping');
@@ -798,9 +854,10 @@
         },
         (err: unknown) => {
           const message = err instanceof Error ? err.message : String(err);
+          const code = (err as { code?: string } | null)?.code;
           logWarn(`bridge op ${op} failed:`, message);
           window.postMessage(
-            { swis: 'response', id, ok: false, error: message },
+            { swis: 'response', id, ok: false, error: message, code },
             '*',
           );
         },

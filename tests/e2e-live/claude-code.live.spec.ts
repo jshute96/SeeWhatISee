@@ -8,13 +8,15 @@
 // `/code` URL, mirrors the same image-only constraint via
 // `acceptedAttachmentKinds`, and reuses Claude's runtime selectors
 // wholesale (the agentic UI shares the file input + ProseMirror
-// composer + Send button shape). DOM-verification helpers diverge:
-// Claude Code's UI is class-based (Epitaxy library) rather than
-// data-testid-rich, so the locators target `epitaxy-*` classes and
-// the user-message background variable instead of stable testids.
+// composer + Send button shape). The DOM-verification helpers are
+// different, and cover an older layout with `epitaxy-*` classes and a
+// newer one with `data-cds-*` attributes.
 //
 // Setup quirks:
 //
+// - The test account needs a plan that includes Claude Code. Without
+//   one, `claude.ai/code` redirects to an upgrade page, and
+//   `blockedPage` fails the tests with a message about it.
 // - Claude Code's Send button stays disabled until a repo is
 //   selected. The test browser's persistent profile must have a
 //   session set up at least once (any repo) before this spec will
@@ -30,13 +32,16 @@
 
 import { expect, type Locator, type Page } from '@playwright/test';
 import { claudeProvider } from '../../src/ask/claude.js';
-import { clearContentEditable } from './lib/dom.js';
+import { clearRestoredDraft } from './lib/dom.js';
 import { runLiveSuite } from './lib/live-suite.js';
 import type { LiveProvider } from './lib/types.js';
 
 const SELECTORS = claudeProvider.selectors;
 const COMPOSER = SELECTORS.textInput[0];
-const ATTACHMENT_PILL = '[class*="epitaxy-attachment-pill"]';
+// The wrapper around each attachment, in the older and the newer layout.
+const ATTACHMENT_PILL = '[class*="epitaxy-attachment-pill"], [data-cds-attachment]';
+const REMOVE_BUTTON =
+  'button.epitaxy-pill-remove[aria-label^="Remove "], button[data-cds-attachment-remove]';
 
 const claudeCode: LiveProvider = {
   id: 'claude-code',
@@ -44,6 +49,15 @@ const claudeCode: LiveProvider = {
   newTabUrl: 'https://claude.ai/code',
   selectors: SELECTORS,
   acceptedAttachmentKinds: ['image'],
+
+  blockedPage: {
+    // e.g. `/upgrade?feature=code&returnTo=%2Fcode`
+    matches: (url) => url.host === 'claude.ai' && url.pathname === '/upgrade',
+    message:
+      'claude.ai/code redirected to its upgrade page. The Claude Code tests ' +
+      'need a test account with access to Claude Code. Log in to one in the ' +
+      'test browser and rerun.',
+  },
 
   async waitForComposerReady(page: Page): Promise<void> {
     // Claude Code redirects `/code` → `/code/session_<id>` once it
@@ -54,34 +68,20 @@ const claudeCode: LiveProvider = {
   },
 
   async resetPage(page: Page): Promise<void> {
-    // All cleanup runs through `page.evaluate` because both targets
-    // are mouse-unreachable:
-    //
-    //   - Pill remove buttons (`.epitaxy-pill-remove`) are styled
-    //     `opacity: 0; pointer-events: none` until the pill is
-    //     hovered, so Playwright's `.click()` actionability check
-    //     waits forever. Calling `.click()` on the element directly
-    //     dispatches the React click handler regardless.
-    //   - The composer is a ProseMirror; `page.keyboard.press('Control+A')`
-    //     collides with Claude Code's own bindings. `clearContentEditable`
-    //     (see `lib/dom.ts`) goes through `execCommand` instead, which
-    //     mirrors the runtime's typePrompt path, so any future
-    //     breakage surfaces in the prompt-typing tests too.
-    await page.evaluate(() => {
-      document
-        .querySelectorAll<HTMLButtonElement>(
-          'button.epitaxy-pill-remove[aria-label^="Remove "]',
-        )
-        .forEach((b) => b.click());
-    });
-    await page.evaluate(clearContentEditable, COMPOSER);
+    // This goes through the page's DOM rather than the mouse and
+    // keyboard. The older layout's remove buttons can't be clicked until
+    // the pill is hovered, and Control+A collides with Claude Code's own
+    // shortcuts.
+    await clearRestoredDraft(page, COMPOSER, page.locator(REMOVE_BUTTON));
   },
 
   imageAttachmentLocator(page: Page, filename: string): Locator {
-    // The pill body is a `<button aria-label="<filename>">` containing
-    // the preview image. Filtering by aria-label gives us a
-    // filename-tagged match (not just any attachment).
-    return page.locator(`button[aria-label="${filename}"]`);
+    // Both layouts give the attachment's filename: the older one as the
+    // `aria-label` of the pill's button, and the newer one as hidden text
+    // beside the image.
+    return page
+      .locator(`button[aria-label="${filename}"]`)
+      .or(page.locator('[data-cds-attachment]:has(img)', { hasText: filename }));
   },
 
   // `fileAttachmentLocator` deliberately omitted — Claude Code is
@@ -94,11 +94,12 @@ const claudeCode: LiveProvider = {
   },
 
   userMessageLocator(page: Page, hasText: string): Locator {
-    // Claude Code's user-message bubble is class-based — it carries
-    // `bg-[var(--ui-user-message-background)]` rather than a stable
-    // testid. The substring match on the variable name is the most
-    // future-proof anchor we have.
-    return page.locator('[class*="ui-user-message-background"]', { hasText });
+    // The older layout has no test ID here, so it's found by the name of
+    // its background color variable.
+    return page.locator(
+      '[class*="ui-user-message-background"], [data-testid="user-message"]',
+      { hasText },
+    );
   },
 
   async readComposerText(page: Page): Promise<string> {

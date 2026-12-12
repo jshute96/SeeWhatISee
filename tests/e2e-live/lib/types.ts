@@ -63,6 +63,22 @@ export interface LiveProvider {
   waitForComposerReady: (page: Page) => Promise<void>;
 
   /**
+   * Selector for the prompt box, for a provider whose layouts need
+   * different ones. Defaults to the first `selectors.textInput`.
+   */
+  composerSelector?: string;
+
+  /**
+   * A page the site redirects to when the logged-in account can't use
+   * this provider. Landing there fails the test right away with
+   * `message`, instead of waiting for a composer that won't appear.
+   */
+  blockedPage?: {
+    matches: (url: URL) => boolean;
+    message: string;
+  };
+
+  /**
    * Optional extra cleanup run AFTER the shared suite's
    * `goto(newTabUrl)` + `waitForComposerReady`. Used by destinations
    * where the goto doesn't actually wipe composer state — Claude

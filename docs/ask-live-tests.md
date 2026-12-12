@@ -58,6 +58,7 @@ these):
 | `.chrome-test-profile/` | Persistent browser profile holding AI-provider login sessions (gitignored) |
 | `tests/e2e-live/lib/types.ts` | `LiveProvider` plugin shape: selectors + DOM-verification helpers |
 | `tests/e2e-live/lib/live-suite.ts` | Shared test cases — `runLiveSuite(provider)` runs the suite against any plugin |
+| `tests/e2e-live/lib/popups.ts` | Waits for and clicks the composer, failing quickly when a pop-up or setup page blocks it |
 | `tests/e2e-live/<provider>.live.spec.ts` | Thin per-provider wiring: builds a `LiveProvider`, calls `runLiveSuite` |
 
 The deterministic e2e fixture at `tests/fixtures/extension.ts`
@@ -92,8 +93,23 @@ A Chromium window opens.
   for each — every auto-submit run creates a real conversation.
 - Sessions persist in `.chrome-test-profile/`. Future runs reuse
   the saved login.
+- Then use each site once by hand, so that one-time pop-ups don't block
+  the tests:
+  - Open it, attach an image, and send a short prompt such as "Reply OK".
+    Some notices only appear at the first upload.
+  - Dismiss or accept what comes up. Sites remember this per account.
 
 Leave the browser running.
+
+### When an agent runs the tests
+
+- Ask before the first run in the user's browser. The tests bring its
+  window to the front, and send prompts from the logged-in accounts.
+- An agent can do the one-time step above and dismiss feature
+  announcements. It should leave logins, age checks and terms to the
+  user, unless the user has said to accept them.
+- Run the ChatGPT upload tests as little as possible. See "ChatGPT stops
+  accepting files" below.
 
 ## Running
 
@@ -105,11 +121,15 @@ pnpm run test:live-chatgpt       # just ChatGPT
 pnpm run test:live               # all enabled providers
 ```
 
-The Claude Code project requires that the test browser's profile
-have already selected a repo at least once on `claude.ai/code` —
-the Send button stays disabled until that's done. A scratch repo
-is fine; once selected, `claude.ai/code` redirects to the most
-recent `/code/session_<id>` on each goto.
+The Claude Code project requires a test account whose plan includes
+Claude Code. With any other account, its tests fail right away with a
+message about it.
+
+It also requires that the test browser's profile have already
+selected a repo at least once on `claude.ai/code` — the Send button
+stays disabled until that's done. A scratch repo is fine; once selected,
+`claude.ai/code` redirects to the most recent `/code/session_<id>` on
+each goto.
 
 If the browser isn't running, you'll get a clear error pointing
 at the launch script.
@@ -167,7 +187,8 @@ goes to some lengths to keep that to a minimum:
 
 - `getSharedProviderPage` first scans the open tabs for one whose
   URL **exactly matches the provider's start URL** (host + path).
-  If found, it caches and reuses that tab.
+  If found, it caches and reuses that tab. A tab on the provider's
+  `blockedPage` is reused too.
 - A tab on the same host but a different path (e.g. an active
   `claude.ai/chat/<id>` conversation you're reading) is skipped —
   we don't clobber in-flight work.
@@ -235,15 +256,19 @@ Each provider runs the same set of tests, defined once in
 | Two file-attach calls accumulate | No | Calling the runtime twice with files but no submit shows both attachments — same contract on the upload side. |
 | Multi-file + prompt → submit | **Yes** | Same payload + tagged prompt; provider-specific user-message locator sees the tag in the conversation. Then a follow-up call confirms the composer was reset and the runtime works against a fresh editor. |
 
-### ChatGPT-only
+### ChatGPT and Gemini only
 
-`tests/e2e-live/chatgpt.live.spec.ts` carries one extra test —
-**image-only Ask after a prior draft leaves the composer clean** —
-that exercises the `clearComposer` machinery covering the
-ChatGPT draft-injection workaround documented in
-[`ask-on-web.md`](ask-on-web.md#chatgpt-draft-injection-workaround).
-The other providers don't need this; their fresh-tab composer is
-empty and `clearComposer` doesn't run.
+The ChatGPT and Gemini specs also call `testLeftoverDraft`, which adds
+the test **image-only Ask after a prior draft leaves the composer
+clean**:
+
+- It covers the `clearComposer` machinery described in
+  [`ask-on-web.md`](ask-on-web.md#restored-draft-workaround).
+- `clearComposer` doesn't run for the other providers.
+- Gemini's test is skipped for accounts where Gemini doesn't restore
+  drafts.
+
+### Provider options
 
 For destinations that accept only a subset of attachment kinds
 (Claude Code is image-only via `LiveProvider.acceptedAttachmentKinds`),
@@ -273,9 +298,14 @@ doesn't leave a clean composer:
   queued prompts and attachment pills.
 - claude.ai restores its draft — text and attachment thumbnails —
   after the navigation.
+- ChatGPT restores unsent text, and so does Gemini for some accounts.
 
 Each hook clears that state in place, so every test starts from a
 known-clean composer.
+
+If a site redirects accounts that can't use it, set
+`LiveProvider.blockedPage` to recognize that page. The tests then fail
+at once with its message. Claude Code uses this for its upgrade page.
 
 ### Claude-only
 
@@ -295,7 +325,8 @@ navigate-between-tests reset isn't enough:
 Attachment locators all hang off one wrapper:
 
 - Every attachment mounts as `[data-testid="file-thumbnail"]`.
-- Images are identified by an inner `img[alt="<filename>"]`.
+- Images are identified by an inner `img[alt="<filename>"]`, or in the
+  newer layout by an inner `img` along with the filename as text.
 - Files are identified by their text.
 
 ### Gemini-only
@@ -330,10 +361,10 @@ attach differently:
 - The test registers a capture-phase `change` listener before
   calling the runtime and asserts on the filenames recorded there
   — that fires ahead of Google's handlers.
-- It then waits for `button[aria-label="Remove file attachment"]`,
-  the chip Google renders once it has actually ingested the image.
-  That guards against a dispatch that looked fine but was
-  server-rejected.
+- It then waits for the attachment's "Remove" button, or its thumbnail
+  in the newer layout, which Google renders once it has actually
+  ingested the image. That guards against a dispatch that looked fine
+  but was server-rejected.
 
 ## Troubleshooting
 
@@ -344,6 +375,37 @@ You haven't launched the test browser, or it's been closed.
 ```bash
 scripts/open-test-browser.sh
 ```
+
+### "A pop-up on the … page is in the way"
+
+The site is showing something like an age check, new terms or a
+feature announcement. The message quotes its text.
+
+- Deal with it in the test browser, then rerun. Most sites ask once
+  per account.
+- Pop-ups only fail a test that they block. The Ask code doesn't use
+  the mouse, so some tests pass with a pop-up open.
+
+### "The … prompt box didn't appear"
+
+The message quotes the start of the page's text.
+
+- If the page asks for a login or some setup, do that in the test
+  browser and rerun.
+- If the page looks normal, its DOM has probably changed. See the next
+  section.
+
+`tests/e2e-live/lib/popups.ts` has the checks and time limits for both.
+
+### ChatGPT stops accepting files
+
+Free accounts have an upload limit, and two or three runs of the ChatGPT
+tests can reach it. Once it's reached, ChatGPT disables its file
+inputs, and the upload tests fail with "The file-upload input is
+disabled".
+
+To check, open the "+" menu on chatgpt.com. It shows how long to wait,
+which can be most of a day. The tests that don't upload still work.
 
 ### Selector smoke test fails
 

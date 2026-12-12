@@ -24,6 +24,10 @@ laid out, the cross-world architecture that lets it drive the inject.
   `Prompt not accepted. Retry or use copy/paste.` The raw error
   text from the MAIN-world helper still lives on each failed
   row's icon tooltip for debugging.
+  - When the site's file input stays disabled, the summary reads
+    `<destination> isn't accepting file uploads. Your account may
+    have reached its upload limit.` instead. It doesn't suggest copy/paste, since
+    a pasted file is an upload too.
 - **Content** — one row per orchestration item (Screenshot, HTML,
   Selection, Prompt). Each row carries:
   - A status icon on the left (spinner while in flight, ✓ on
@@ -182,8 +186,8 @@ into MAIN-world helpers in `ask-inject.ts`.
   record's `clearComposerOnEntry` flag is set. The SW sets that
   flag only when both (a) destination is `newTab` AND (b) the
   provider opts in via `AskProvider.clearComposerOnEntry` — today
-  that's ChatGPT alone, as a workaround for its draft-injection
-  behavior. See the dedicated section in `ask-on-web.md` for the
+  that's ChatGPT and Gemini, as a workaround for how they restore
+  unsent drafts. See the dedicated section in `ask-on-web.md` for the
   full rationale. A bridge failure here is logged but non-fatal —
   the items still run.
 - The live-test specs in `tests/e2e-live/` drive the same bridge,
@@ -210,7 +214,7 @@ into MAIN-world helpers in `ask-inject.ts`.
     re-Ask while the previous run is still walking causes the old
     run to bail at its next checkpoint and the new run to take over.
   - `clearComposerOnEntry?` — set by the SW on newTab runs to a
-    provider that opted in (only ChatGPT today); the widget reads
+    provider that opted in (ChatGPT and Gemini); the widget reads
     it to decide whether to dispatch the one-shot `clearComposer`
     bridge op before walking items.
   - The full attachment payload + prompt text — enough for the

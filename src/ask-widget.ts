@@ -59,6 +59,7 @@
     label: string;
     status: AskWidgetItemStatus;
     error?: string;
+    errorCode?: 'uploadsDisabled';
   }
 
   interface AskInjectSelectorsLike {
@@ -67,6 +68,7 @@
     textInput: string[];
     submitButton: string[];
     attachmentPreview?: string[];
+    notReadyForFiles?: string;
   }
 
   interface AskWidgetRecord {
@@ -263,7 +265,12 @@
     async function runItem(
       itemIndex: number,
       expectRunId: number | null,
-    ): Promise<{ ok: boolean; error?: string; superseded?: boolean }> {
+    ): Promise<{
+      ok: boolean;
+      error?: string;
+      errorCode?: AskWidgetItem['errorCode'];
+      superseded?: boolean;
+    }> {
       const record = await readRecord();
       if (!record) return { ok: false, error: 'No record' };
       const item = record.items[itemIndex];
@@ -295,6 +302,10 @@
         return {
           ok: false,
           error: err instanceof Error ? err.message : String(err),
+          errorCode:
+            (err as { code?: string } | null)?.code === 'uploadsDisabled'
+              ? 'uploadsDisabled'
+              : undefined,
         };
       }
     }
@@ -330,12 +341,12 @@
       inFlightCount++;
       try {
         // One-shot composer wipe for fresh-tab runs against
-        // providers that opted in (today: ChatGPT only). Fires
+        // providers that opted in (ChatGPT and Gemini). Fires
         // before any item bridge call so a pre-populated composer
         // doesn't get our text appended onto it. The runtime side
         // also installs a wide-scope MutationObserver that keeps
-        // wiping any re-injected draft until the user's first
-        // trusted keystroke disengages it — see the
+        // wiping any re-injected draft until the user types,
+        // clicks or drops something in the page — see the
         // `docs/ask-on-web.md` workaround section. Errors here are
         // non-fatal: we'd rather run the items against a dirty
         // composer than abort the whole Ask.
@@ -352,10 +363,23 @@
           }
           if (activeRunId !== myRunId) return; // Superseded.
         }
+        // Set once an attachment fails because the site's file input
+        // is disabled. Later attachments fail the same way without
+        // waiting out the runtime's readiness timeout again.
+        let uploadsDisabledError: string | undefined;
         for (let i = 0; i < record.items.length; i++) {
           if (activeRunId !== myRunId) return; // Superseded.
           const item = record.items[i];
           if (item.status === 'success') continue;
+
+          if (item.kind === 'attachment' && uploadsDisabledError) {
+            await patchItem(i, {
+              status: 'error',
+              error: uploadsDisabledError,
+              errorCode: 'uploadsDisabled',
+            });
+            continue;
+          }
 
           if (item.kind === 'submit') {
             // Re-read the live record so we see this run's previous
@@ -375,13 +399,24 @@
             }
           }
 
-          await patchItem(i, { status: 'in_progress', error: undefined });
+          await patchItem(i, {
+            status: 'in_progress',
+            error: undefined,
+            errorCode: undefined,
+          });
           const result = await runItem(i, myRunId);
           if (activeRunId !== myRunId || result.superseded) return;
           if (result.ok) {
             await patchItem(i, { status: 'success', error: undefined });
           } else {
-            await patchItem(i, { status: 'error', error: result.error });
+            await patchItem(i, {
+              status: 'error',
+              error: result.error,
+              errorCode: result.errorCode,
+            });
+            if (result.errorCode === 'uploadsDisabled') {
+              uploadsDisabledError = result.error;
+            }
           }
         }
 
@@ -392,7 +427,10 @@
         if (activeRunId !== myRunId) return;
         const anyError = final.items.some((it) => it.status === 'error');
         const overall: AskWidgetStatus = anyError ? 'error' : 'success';
-        await patchStatus(overall, summarizeErrors(final.items));
+        await patchStatus(
+          overall,
+          summarizeErrors(final.items, final.destinationLabel),
+        );
       } finally {
         inFlightCount--;
         // The last `patchStatus` write fired before this decrement,
@@ -439,6 +477,7 @@
         await patchItem(itemIndex, {
           status: 'in_progress',
           error: undefined,
+          errorCode: undefined,
         });
         const result = await runItem(itemIndex, null);
         if (result.ok) {
@@ -450,6 +489,7 @@
           await patchItem(itemIndex, {
             status: 'error',
             error: result.error,
+            errorCode: result.errorCode,
           });
         }
 
@@ -465,7 +505,7 @@
         const anyError = final.items.some((it) => it.status === 'error');
         await patchStatus(
           anyError ? 'error' : 'success',
-          summarizeErrors(final.items),
+          summarizeErrors(final.items, final.destinationLabel),
         );
       } finally {
         inFlightCount--;
@@ -549,6 +589,11 @@
    *   - N attachments failed → "N attachments not accepted. Retry or use copy/paste."
    *   - prompt failed → "Prompt not accepted. Retry or use copy/paste."
    *   - mixed → "N attachments and prompt not accepted. Retry or use copy/paste."
+   *   - file input disabled (`uploadsDisabled`) → "<destination> isn't
+   *     accepting file uploads. Your account may have reached its
+   *     upload limit."
+   *     Copy/paste doesn't help there, since a paste is an upload too.
+   *     A failed prompt adds "Prompt not accepted. …" after it.
    *
    * The per-item error text from MAIN-world helpers is intentionally
    * dropped here — it was leaking implementation detail (e.g.
@@ -556,7 +601,10 @@
    * confusingly when other items in the same Ask succeeded. Each
    * row's hover-tooltip still carries its raw error for debugging.
    */
-  function summarizeErrors(items: AskWidgetItem[]): string | undefined {
+  function summarizeErrors(
+    items: AskWidgetItem[],
+    destinationLabel: string,
+  ): string | undefined {
     const failed = items.filter((it) => it.status === 'error');
     if (failed.length === 0) return undefined;
 
@@ -570,10 +618,19 @@
       return 'Unable to submit. Submit manually on the chat page.';
     }
 
+    const promptFailed = failed.some((it) => it.kind === 'prompt');
+    if (failed.some((it) => it.errorCode === 'uploadsDisabled')) {
+      const uploads =
+        `${destinationLabel} isn't accepting file uploads. ` +
+        'Your account may have reached its upload limit.';
+      return promptFailed
+        ? `${uploads} Prompt not accepted. Retry or use copy/paste.`
+        : uploads;
+    }
+
     const attachmentCount = failed.filter(
       (it) => it.kind === 'attachment',
     ).length;
-    const promptFailed = failed.some((it) => it.kind === 'prompt');
     const parts: string[] = [];
     if (attachmentCount > 0) {
       parts.push(
@@ -616,10 +673,12 @@
   //                   Gemini only, ~1.5 s in practice — see
   //                   PRE_CLICK_CHAIN_TIMEOUT_MS in ask-inject.ts)
   //                   + file-input poll (3 s) + settle (1.5 s) +
-  //                   chip-confirm (8 s) + buffer. This doubles as
-  //                   the user's worst-case spinner on a wedged
-  //                   attach, so it tracks the chain ceiling down
-  //                   as well as up.
+  //                   chip-confirm (8 s) + buffer. ChatGPT has no
+  //                   click chain, but can wait 5 s for the page to
+  //                   be ready for files, plus a second input poll
+  //                   (3 s). This doubles as the user's worst-case
+  //                   spinner on a wedged attach, so it tracks the
+  //                   chain ceiling down as well as up.
   //                   The chip gate proves the SITE accepted the
   //                   selection, NOT that the upload completed; the
   //                   actual upload runs in the background and is
@@ -666,7 +725,14 @@
       function onMsg(ev: MessageEvent): void {
         if (ev.source !== window) return;
         const data = ev.data as
-          | { swis?: string; id?: string; ok?: boolean; result?: unknown; error?: string }
+          | {
+              swis?: string;
+              id?: string;
+              ok?: boolean;
+              result?: unknown;
+              error?: string;
+              code?: string;
+            }
           | undefined;
         if (
           !data
@@ -679,7 +745,12 @@
         if (settled) return;
         cleanup();
         if (data.ok) resolve(data.result);
-        else reject(new Error(data.error ?? 'Unknown bridge error'));
+        else {
+          reject(Object.assign(
+            new Error(data.error ?? 'Unknown bridge error'),
+            { code: data.code },
+          ));
+        }
       }
       window.addEventListener('message', onMsg);
       const timer = setTimeout(() => {

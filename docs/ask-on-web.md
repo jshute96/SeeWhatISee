@@ -365,7 +365,7 @@ Layout intent (full rationale in the `.controls` CSS comment in
 | `src/ask/providers.ts` | Provider registry types + `ASK_PROVIDERS` array. |
 | `src/ask/claude.ts` | Claude adapter — provider data only (label, URLs, ranked selectors). |
 | `src/ask/gemini.ts` | Gemini adapter — same shape as Claude's, plus a `preFileInputClicks` chain to surface Gemini's dynamic file input. |
-| `src/ask/chatgpt.ts` | ChatGPT adapter — provider data only; `#upload-files` is in the initial DOM so no `preFileInputClicks` is needed, the composer is ProseMirror so the typing path matches Claude's, and `maxAttachmentCount: 2` reflects the composer's per-turn cap. |
+| `src/ask/chatgpt.ts` | ChatGPT adapter — provider data only; the file input is in the initial DOM so no `preFileInputClicks` is needed, the composer is ProseMirror so the typing path matches Claude's, and `maxAttachmentCount: 2` reflects the composer's per-turn cap. |
 | `src/ask/google.ts` | Google Search adapter — `newTabOnly`, image-only, types into a `<textarea>` instead of a contenteditable; submit posts the search form to `/search`. |
 | `src/ask-inject.ts` | Provider-agnostic runtime that runs in the AI tab's MAIN world. |
 | `src/ask-widget.ts` | In-page status / recovery widget that runs in the AI tab's ISOLATED world (see "Status widget" below). |
@@ -416,7 +416,8 @@ type AskProvider = {
 (see below). The injected runtime walks each list in order and uses
 the first match. There's also an optional `preFileInputClicks` list
 for providers (Gemini today) whose file input only appears after a
-click chain — see below.
+click chain, and a `notReadyForFiles` selector for pages that drop
+files while loading — see below.
 
 ### `attachmentPreview` (chip-count verification)
 
@@ -466,6 +467,41 @@ Drift fallback:
 - Heuristic is intentionally asymmetric — drift on a tab that
   already had leftover chips falls into the regular partial-reject
   branch instead. Fresh tabs are the dominant case.
+
+### `notReadyForFiles` (ChatGPT)
+
+ChatGPT's file input exists about a second before the page can use it,
+and files set during that time are dropped without an error. This lasts
+past the point where Chrome reports the tab as `complete`.
+
+`notReadyForFiles` is a selector that matches while the page isn't
+ready. For ChatGPT, it's the disabled "Add files and more" button.
+
+- `attachFiles` waits for the selector to stop matching, and then finds
+  the file input again in case the page replaced it.
+- It gives up waiting after `READY_FOR_FILES_TIMEOUT_MS` and tries
+  anyway. `attachmentPreview` then reports files that didn't attach.
+- Sending the files again instead could attach them twice, if the first
+  ones did arrive but the `attachmentPreview` selectors were out of date.
+
+### Disabled file input (all providers)
+
+Files set on a disabled file input don't upload, and ChatGPT drops them
+without an error. ChatGPT disables its file inputs when a free account
+reaches its upload limit, and leaves them disabled until the limit
+resets.
+
+- `attachFiles` waits for the input to be enabled, in the same loop and
+  with the same timeout as `notReadyForFiles`. Tests can shorten the
+  timeout with `__seeWhatISeeAskTuning.readyForFilesTimeoutMs`.
+- If the input is still disabled, the attachment fails with error code
+  `uploadsDisabled`. The bridge passes the code to the widget.
+- The widget's Status then shows that the site isn't accepting uploads
+  and the account may have reached its upload limit, instead of the
+  generic "Attachment not accepted".
+- Once one attachment fails this way, the widget fails the remaining
+  attachments without calling the runtime, so the user doesn't wait
+  out the timeout once per attachment.
 
 ### `preFileInputClicks` (Gemini)
 
@@ -635,9 +671,9 @@ The provider can still be the user's chosen default; plain Ask just
 opens a new tab on it every time.
 
 Google additionally pairs this with `acceptedAttachmentKinds: ['image']`
-because the `+`-button file input is image-only — HTML and selection
-attachments get the same Capture-page pre-send refusal Claude Code
-uses.
+because the older layout's file input is image-only, and the newer one
+is untested with other files. HTML and selection attachments get the
+same Capture-page pre-send refusal Claude Code uses.
 
 ### Adding a new provider
 
@@ -736,14 +772,14 @@ ops the ISOLATED-world widget calls one at a time:
 
 - `clearComposer { selectors }` — best-effort initial DOM clear of
   the composer plus a wide-scope `MutationObserver` that re-wipes
-  any text that re-appears, until the user's first trusted
-  `keydown` disengages it. See the
-  [ChatGPT draft-injection workaround](#chatgpt-draft-injection-workaround)
-  section below for the full rationale and why this is ChatGPT-only.
+  any text that re-appears, until the user first types,
+  clicks or drops something in the page. See the
+  [Restored-draft workaround](#restored-draft-workaround)
+  section below for the full rationale.
   - Dispatched once per run, only when the widget record has
     `clearComposerOnEntry: true`. The SW sets that flag iff both
     (a) destination is newTab AND (b) the provider opts in via
-    `AskProvider.clearComposerOnEntry` — today, ChatGPT alone.
+    `AskProvider.clearComposerOnEntry` — ChatGPT and Gemini.
   - Initial clear is `execCommand('selectAll')` + `'delete'` with a
     Range + `deleteContentBackward` InputEvent fallback. Same
     edit-pipeline rationale as `typePrompt`.
@@ -797,17 +833,26 @@ bridge protocol and the per-op timeouts the widget enforces.
 - The extension runs zero code on AI sites until the user clicks
   Ask. Smaller surface area, no impact on regular browsing.
 
-## ChatGPT draft-injection workaround
+## Restored-draft workaround
 
-This section documents the `clearComposer` machinery introduced
-for ChatGPT specifically. **It is a workaround for what looks like
-a ChatGPT-side bug** — Claude, Gemini, and Google all start a
-fresh tab with an empty composer and need none of this.
+This section documents the `clearComposer` machinery, which keeps old
+unsent text out of a new Ask. ChatGPT and Gemini opt in to it. It
+discards the user's unsent draft on that site.
 
-### The bug
+### Gemini
+
+- For some accounts, Gemini restores unsent text in a new tab as the
+  page loads. Without the clear, Ask's prompt is added after that text.
+- The draft has always been there by the time Ask clears the prompt box,
+  so the initial clear has been enough in live tests.
+- The mechanism below is the same for both sites. The persistent observer
+  in it was built for ChatGPT.
+
+### The ChatGPT bug
 
 - ChatGPT persists unsent composer text under
-  `localStorage['oai/apps/conversationDrafts']`. On every fresh
+  `localStorage['oai/apps/conversationDrafts']`. (Its newer layout
+  keeps drafts somewhere else, but behaves the same.) On every fresh
   load of `chatgpt.com` (a different window, a reload, or a tab
   the extension just opened), the page reads that key, restores
   the draft into React state, and renders it into the composer.
@@ -842,7 +887,7 @@ re-inject the draft.
 ### The mechanism
 
 - `AskProvider.clearComposerOnEntry` — provider opt-in. Set to
-  `true` on the ChatGPT adapter only.
+  `true` on the ChatGPT and Gemini adapters.
 - SW: on a `newTab` destination with that provider flag, writes
   `clearComposerOnEntry: true` on the widget record.
 - Widget: dispatches a one-shot `clearComposer` bridge op before
@@ -858,12 +903,13 @@ re-inject the draft.
      it if non-empty. Wide scope handles composer-not-yet-mounted
      AND any later composer remount that would orphan a narrow
      observer.
-  3. Installs a `keydown` listener (capture phase) on `document`.
-     First trusted (`isTrusted: true`) keystroke anywhere
-     disengages both the observer and itself — the user typing is
-     the "I've taken over" signal. Programmatic mutations
-     (`execCommand`, ChatGPT's React re-renders) don't fire
-     `keydown`, so they can't false-trigger the disengage.
+  3. Installs `keydown`, `pointerdown` and `drop` listeners (capture
+     phase) on `document`. The first trusted (`isTrusted: true`) one
+     anywhere stops the observer, since it means the user is taking
+     over. A click counts because it can lead to text without a
+     keystroke, such as a context-menu paste or a dictation button.
+     Programmatic changes (`execCommand`, our synthetic clicks, the
+     site's re-renders) don't produce trusted events.
 
 ### Constraints the design respects
 
@@ -888,9 +934,9 @@ re-inject the draft.
 ### If this stops working
 
 Likely first signals:
-- `tests/e2e-live/chatgpt.live.spec.ts` ("after a prior draft
-  leaves the composer clean") fails. That's the regression spec
-  for this whole story.
+- The ChatGPT or Gemini live test "image-only Ask after a prior draft
+  leaves the composer clean" fails. That's the regression test for
+  this whole story.
 - User reports the draft showing up again. The page console will
   show whether `clearComposer:` logs ran and whether the observer
   caught text.
@@ -901,12 +947,9 @@ observer fires forever with no work to do — cheap but
 ineffective). The selector smoke test in the live suite catches
 that case.
 
-Known disengage gaps: the "user is taking over" signal is the
-first trusted `keydown`, which doesn't fire on right-click →
-Paste, drag-and-drop, or some on-screen-keyboard input. If the
-user does one of those into the composer before any keystroke,
-the observer wipes it. Treat `"my paste keeps disappearing right
-after an Ask"` as the symptom of this corner.
+Once the user clicks or types in the page, a draft that ChatGPT restores
+later stays in the composer. That's better than deleting text they just
+entered.
 
 ## Status widget (`ask-widget.ts`)
 

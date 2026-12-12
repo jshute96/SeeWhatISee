@@ -479,6 +479,18 @@ calling capture functions on the background service worker — Playwright
 can't click the browser toolbar, so each capture mode is also exposed
 on `self.SeeWhatISee` for test/console access.
 
+#### Ask live tests
+
+The live tests check the **Ask** buttons against the real Claude, Claude Code, Gemini, ChatGPT and Google sites. They aren't part of `pnpm test`.
+
+```bash
+scripts/open-test-browser.sh     # launch the test browser, then log in to each site once
+pnpm run test:live               # run all live tests
+pnpm run test:live-chatgpt       # run one site's tests (also test:live-claude, -claude-code, -gemini, -google)
+```
+
+The tests send real prompts from your accounts. See [docs/ask-live-tests.md](docs/ask-live-tests.md) for one-time setup and troubleshooting.
+
 ### Updating the Claude plugin in marketplace
 
 The plugin won't update if the version is the same.

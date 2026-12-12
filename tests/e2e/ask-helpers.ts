@@ -81,6 +81,7 @@ export interface OverrideOpts {
      * that assert the runtime refuses when chips don't appear.
      */
     attachmentPreview?: string[];
+    notReadyForFiles?: string;
   };
   /**
    * URL-variant overrides — same shape as `AskProvider.urlVariants`.
@@ -140,6 +141,7 @@ export async function overrideAskProviders(
               'button[aria-label="Send message"]',
             ],
             attachmentPreview: selectorOverrides.attachmentPreview,
+            notReadyForFiles: selectorOverrides.notReadyForFiles,
           },
         },
       ]);

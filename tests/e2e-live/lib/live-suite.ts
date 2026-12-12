@@ -20,6 +20,7 @@ import {
 } from '@playwright/test';
 import type { LiveProvider } from './types.js';
 import { driveBridge, type AskAttachment } from './bridge.js';
+import { clickComposer, waitForComposer } from './popups.js';
 
 const CDP_ENDPOINT = process.env.SEE_LIVE_CDP_ENDPOINT ?? 'http://127.0.0.1:9222';
 const REPO_ROOT = path.resolve(
@@ -45,6 +46,8 @@ const ASK_INJECT_PATH = path.join(REPO_ROOT, 'dist/ask-inject.js');
 
 let SHARED_BROWSER: Browser | null = null;
 const SHARED_PAGES = new Map<string, Page>();
+/** Tabs this worker opened, as opposed to ones it found open. */
+const OPENED_PAGES = new Set<Page>();
 
 export async function getSharedBrowser(providerLabel: string): Promise<Browser> {
   if (SHARED_BROWSER && SHARED_BROWSER.isConnected()) return SHARED_BROWSER;
@@ -54,7 +57,7 @@ export async function getSharedBrowser(providerLabel: string): Promise<Browser> 
   // against the freshly-attached handle.
   SHARED_PAGES.clear();
   try {
-    SHARED_BROWSER = await chromium.connectOverCDP(CDP_ENDPOINT);
+    SHARED_BROWSER = await chromium.connectOverCDP(CDP_ENDPOINT, { timeout: 15_000 });
     return SHARED_BROWSER;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -92,9 +95,13 @@ export async function getSharedProviderPage(
     } catch {
       continue;
     }
+    // A tab left on the provider's blocked page is reused too.
+    // Otherwise each failed test would open another one, since
+    // Playwright starts a new worker after a failure.
     if (
-      parsed.host === startUrl.host &&
-      parsed.pathname === startUrl.pathname
+      (parsed.host === startUrl.host &&
+        parsed.pathname === startUrl.pathname) ||
+      provider.blockedPage?.matches(parsed)
     ) {
       SHARED_PAGES.set(provider.id, p);
       return p;
@@ -105,6 +112,7 @@ export async function getSharedProviderPage(
   // newly-opened tab via the loop above and skip the raise.
   const page = await ctx.newPage();
   SHARED_PAGES.set(provider.id, page);
+  OPENED_PAGES.add(page);
   return page;
 }
 
@@ -131,6 +139,7 @@ function accepts(provider: LiveProvider, kind: 'image' | 'text'): boolean {
  * thin wrappers around a single `runLiveSuite(provider)` call.
  */
 export function runLiveSuite(provider: LiveProvider): void {
+  const composer = provider.composerSelector ?? provider.selectors.textInput[0];
   let askInjectSrc: string;
   // Per-run tag so each Ask test's user-message bubble is unique
   // (and conversations sort to the top of your account's history,
@@ -164,6 +173,16 @@ export function runLiveSuite(provider: LiveProvider): void {
         await page.goto(provider.newTabUrl, {
           waitUntil: 'domcontentloaded',
         });
+        // If the site redirected to a login page, say, the next worker
+        // won't recognize this tab and will open another one.
+        const end = new URL(page.url());
+        const start = new URL(provider.newTabUrl);
+        const reusable =
+          (end.host === start.host && end.pathname === start.pathname) ||
+          provider.blockedPage?.matches(end);
+        if (!reusable && OPENED_PAGES.has(page) && page.context().pages().length > 1) {
+          await page.close();
+        }
       } catch {
         // Tab may have been closed by the user or the auto-submit
         // flow may have left it in an awkward state; ignore.
@@ -184,11 +203,11 @@ export function runLiveSuite(provider: LiveProvider): void {
     // attached files, and unloads the runtime IIFE. Skipping this
     // would leak state across the suite.
     await page.goto(provider.newTabUrl, { waitUntil: 'domcontentloaded' });
-    await provider.waitForComposerReady(page);
+    await waitForComposer(page, provider);
     // Optional provider-specific extra cleanup, for destinations
     // where `goto(newTabUrl)` doesn't actually reset the composer.
-    // Both Claude surfaces need it — see their specs for what each
-    // one preserves across the navigation.
+    // See the specs that define it for what each site preserves
+    // across the navigation.
     if (provider.resetPage) await provider.resetPage(page);
     return page;
   }
@@ -254,13 +273,13 @@ export function runLiveSuite(provider: LiveProvider): void {
       }
       expect(fileFound, 'no file-input selector matched').toBe(true);
     }
-    await expect(page.locator(provider.selectors.textInput[0])).toBeVisible();
+    await expect(page.locator(composer)).toBeVisible();
 
     // Some providers (e.g. Claude) only render the Send button into
     // the DOM once the composer has something to send. Type a
     // character so the button appears, then assert our selector
     // matches it.
-    await page.locator(provider.selectors.textInput[0]).click();
+    await clickComposer(page, provider.label, composer);
     await page.keyboard.type('x');
     // Walk the ranked list and require *some* selector to match —
     // most specific often shifts a release at a time. Poll rather
@@ -363,9 +382,9 @@ export function runLiveSuite(provider: LiveProvider): void {
     // 4) Composer is empty and the user can keep typing on top.
     const text = await provider.readComposerText(page);
     expect(text.trim()).toBe('');
-    await page.locator(provider.selectors.textInput[0]).click();
+    await clickComposer(page, provider.label, composer);
     await page.keyboard.type(`${RUN_TAG} (manual continuation)`, { delay: 5 });
-    await expect(page.locator(provider.selectors.textInput[0])).toContainText(
+    await expect(page.locator(composer)).toContainText(
       RUN_TAG,
     );
   });
@@ -536,5 +555,85 @@ export function runLiveSuite(provider: LiveProvider): void {
     // should now contain the new prompt and nothing else.
     const composerText = (await provider.readComposerText(page)).trim();
     expect(composerText).toBe(POST_SUBMIT_MARKER);
+  });
+}
+
+/**
+ * Test that an Ask in a new tab doesn't pick up text the user left
+ * unsent earlier. `clearComposerOnEntry` is the provider's own setting,
+ * so the test fails if a provider that needs it stops setting it.
+ *
+ * A user types something, closes the tab without sending, and later runs
+ * an image-only Ask. The site restores the old text in the new tab,
+ * sometimes after the Ask has finished, so clearing it once at the start
+ * isn't always enough.
+ */
+export function testLeftoverDraft(
+  provider: LiveProvider,
+  clearComposerOnEntry: boolean | undefined,
+  // For a site that only restores drafts for some accounts.
+  { skipIfNotRestored = false } = {},
+): void {
+  const composer = provider.composerSelector ?? provider.selectors.textInput[0];
+
+  test(`${provider.label}: image-only Ask after a prior draft leaves the composer clean`, async () => {
+    test.setTimeout(60_000);
+    const browser = await getSharedBrowser(provider.label);
+    const page = await getSharedProviderPage(browser, provider);
+    await page.bringToFront();
+    const load = async (): Promise<void> => {
+      await page.goto(provider.newTabUrl, { waitUntil: 'domcontentloaded' });
+      await waitForComposer(page, provider);
+    };
+
+    // Leave a draft, and check that a reload brings it back.
+    const draftMarker = `LEFTOVER-DRAFT-${Date.now()}`;
+    const draft = page.locator(composer, { hasText: draftMarker });
+    await load();
+    await provider.resetPage?.(page);
+    await clickComposer(page, provider.label, composer);
+    await page.keyboard.type(draftMarker, { delay: 20 });
+    await expect(draft).toBeVisible();
+    await page.waitForTimeout(2_000);
+    await load();
+    const restored = await draft
+      .waitFor({ state: 'visible', timeout: 10_000 })
+      .then(() => true, () => false);
+    const notRestored = `${provider.label} did not restore the draft, so there is nothing to test`;
+    test.skip(!restored && skipIfNotRestored, notRestored);
+    expect(restored, notRestored).toBe(true);
+
+    // Load the page again, and make the calls the widget makes for an
+    // image-only Ask in a new tab: `clearComposer`, then `attachFile`.
+    await load();
+    await page.evaluate(fs.readFileSync(ASK_INJECT_PATH, 'utf8'));
+    const result = await driveBridge(
+      page,
+      provider.selectors,
+      [
+        {
+          data: TINY_PNG_DATA_URL,
+          kind: 'image',
+          mimeType: 'image/png',
+          filename: 'test.png',
+        },
+      ],
+      '',
+      false,
+      clearComposerOnEntry,
+    );
+    expect(result.ok, result.error).toBe(true);
+    await expect(provider.imageAttachmentLocator(page, 'test.png')).toBeVisible({
+      timeout: 10_000,
+    });
+
+    // The draft must not come back. ChatGPT has been seen adding it about
+    // 3 s after the page loads, and may do it again later. `waitFor`
+    // also catches text that only shows briefly.
+    const leaked = await draft
+      .waitFor({ state: 'visible', timeout: 10_000 })
+      .then(() => true, () => false);
+    expect(leaked, 'the prior draft came back after it was cleared').toBe(false);
+    expect((await provider.readComposerText(page)).trim()).toBe('');
   });
 }

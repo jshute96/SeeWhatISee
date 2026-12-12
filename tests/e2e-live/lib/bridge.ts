@@ -25,6 +25,7 @@ export interface AskSelectors {
   textInput: string[];
   submitButton: string[];
   attachmentPreview?: string[];
+  notReadyForFiles?: string;
 }
 
 // Per-op budgets copied from `CALL_MAIN_TIMEOUTS_MS` in
