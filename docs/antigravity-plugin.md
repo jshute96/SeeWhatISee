@@ -25,7 +25,7 @@ A plugin is a directory. Only `plugin.json` is required; everything else
 is optional:
 
 ```
-plugin.json                 # name + description
+plugin.json                 # name, version + description
 skills/<name>/SKILL.md      # what we ship
 rules/                      # unused
 mcp_config.json             # unused (see below)
@@ -72,14 +72,28 @@ the repo into `~/.gemini/config/plugins/<plugin-name>/`:
 agy plugin install https://github.com/jshute96/SeeWhatISee-antigravity
 ```
 
-- This is undocumented in Antigravity's own plugin docs, which only show
-  a local path, but it works.
+- Antigravity's plugin docs show this for GitHub URLs
+  (`https://antigravity.google/docs/plugins?tab=cli`).
 - It requires `plugin.json` at the *repo root*, which is why the release
   repo is laid out that way (see below).
-- There is no update mechanism: `agy` never re-fetches an installed
-  plugin, so the only way to pick up a new version is to run the install
-  again (a symlinked clone, below, updates with `git pull` instead).
+- There is no `agy plugin update`, and only marketplace plugins update
+  automatically. To pick up a new version of a plugin installed from a
+  URL, run the install again, which replaces the old copy. A symlinked
+  clone (below) updates with `git pull` instead.
 - Uninstall with `agy plugin uninstall see-what-i-see`.
+
+### Version and validation
+
+- `plugin.json` carries a `version`. `agy plugin validate` warns without
+  one, because the plugin marketplace in Antigravity doesn't list a
+  plugin that has no version.
+- Keep it the same as the Claude plugin's version in `marketplace.json`
+  and the Gemini extension's in `gemini-extension.json`, and bump all
+  three together for each skills release.
+- Check the release image with
+  `agy plugin validate skills/release-antigravity`. It warns that
+  `AGENTS.md` is never loaded; that file is for agents working in the
+  release repo, not a plugin rule, so the warning is expected.
 
 Otherwise Antigravity discovers plugins by directory:
 
@@ -92,18 +106,20 @@ Otherwise Antigravity discovers plugins by directory:
 So a manual install means copying or symlinking a clone of the release
 repo into one of those paths.
 
-### Marketplaces are not usable yet
+### Marketplaces
 
-`agy plugin install` also accepts `<plugin>@<marketplace>`, but there's
-no way to register a marketplace:
+`agy plugin install <plugin>@<marketplace>` works only with Google's own
+marketplaces:
 
-- A marketplace is a `marketplace.json` catalog whose entries carry a
-  `url` to a plugin *archive*, fetched and unzipped into a local cache.
-- No catalog is registered by default and none is baked into the `agy`
-  binary, so any `foo@bar` fails with `unknown marketplace: bar`.
-- The related "skill marketplace link" RPC refuses with *"only available
-  in Google environments"* — this looks like plumbing for Google's own
-  bundled catalog, not opened up yet.
+- `antigravity-plugins-official`, the default for a bare plugin name,
+  and `antigravity-plugins-partners`.
+- Installing from them needs an `agy` sign-in.
+- Antigravity updates marketplace plugins automatically, using the
+  `version` in `plugin.json`.
+- A third-party plugin gets listed by applying through the partner
+  intake form in `https://antigravity.google/docs/build-plugins.md`.
+- There's no documented way to register a marketplace of our own, so we
+  publish only the GitHub release repo.
 
 ## Dev repo vs. release repo
 

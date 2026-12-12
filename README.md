@@ -287,8 +287,8 @@ Install straight from the release repo with the `agy` CLI:
 agy plugin install https://github.com/jshute96/SeeWhatISee-antigravity
 ```
 
-Antigravity has no plugin update mechanism — run that same command again to
-update, and `agy plugin uninstall see-what-i-see` to remove it.
+Antigravity doesn't update plugins installed this way. Run that same command
+again to update, and `agy plugin uninstall see-what-i-see` to remove it.
 
 Antigravity also discovers plugins by directory, so you can instead clone
 [SeeWhatISee-antigravity](https://github.com/jshute96/SeeWhatISee-antigravity)

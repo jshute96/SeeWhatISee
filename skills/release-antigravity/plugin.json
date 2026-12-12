@@ -1,5 +1,6 @@
 {
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "see-what-i-see",
+  "version": "1.4.0",
   "description": "Get screenshots from the SeeWhatISee Chrome extension"
 }

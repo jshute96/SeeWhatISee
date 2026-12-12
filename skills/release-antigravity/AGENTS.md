@@ -9,4 +9,4 @@ Everything here is generated or mirrored from the dev repo's `skills/release-ant
 Client specifics:
 
 - The plugin is the repo root (`plugin.json` sits there, with no `plugin/` subdirectory), so `agy plugin install <git-url>` can install it straight from GitHub.
-- `agy` has no plugin update mechanism — updating means running the install again.
+- `agy` doesn't update plugins installed from GitHub; updating means running the install again.

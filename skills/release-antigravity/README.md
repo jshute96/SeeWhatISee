@@ -40,8 +40,8 @@ With the `agy` CLI, install straight from this repo:
 agy plugin install https://github.com/jshute96/SeeWhatISee-antigravity
 ```
 
-To update, run that same command again — `agy` has no plugin update
-mechanism, and a reinstall is the only way to pick up a new version.
+To update, run that same command again. `agy` doesn't update plugins
+installed from GitHub, and a reinstall replaces the old copy.
 
 To uninstall: `agy plugin uninstall see-what-i-see`.
 
