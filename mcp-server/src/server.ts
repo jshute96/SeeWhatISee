@@ -709,14 +709,17 @@ export function createServer(opts: ServerOpts): Server {
         description:
           "Return new capture records. With `after`, emits every record following " +
           "the one with that timestamp immediately. If nothing is pending, blocks for up to " +
-          "`timeout_ms` waiting for the next capture. For long-running watches, " +
+          "`timeout_ms` waiting for the next capture. An empty result is " +
+          "`{ records: [], after }`, where `after` is the value to pass on the " +
+          "next call. For long-running watches, " +
           "subscribe to the `seewhatisee://captures/stream` resource instead.",
         inputSchema: {
           type: 'object',
           properties: {
             after: {
               type: 'string',
-              description: 'Timestamp of a prior record; return all newer records.',
+              description:
+                'Timestamp of a prior record, or the `after` from an empty result; return all newer records.',
             },
             timeout_ms: {
               type: 'number',
@@ -813,24 +816,27 @@ export function createServer(opts: ServerOpts): Server {
     // Paused captures drop out here, so a drain holding nothing else
     // falls through to the wait instead of ending the call on records
     // the user asked this watcher not to see.
+    const all = readAllRecords(logPath);
     const pending =
-      after === undefined
-        ? []
-        : watchable(recordsAfterCursor(readAllRecords(logPath), after) ?? []);
-    if (stop.reason !== null) return finishWatch(pending);
-    if (pending.length > 0) return finishWatch(pending);
+      after === undefined ? [] : watchable(recordsAfterCursor(all, after) ?? []);
+    // Where this call watches from. Without an `after`, that is the newest
+    // record in the log right now, or `''` for an empty log.
+    const cursor = after ?? (all.length ? all[all.length - 1].timestamp : '');
+    if (stop.reason !== null) return finishWatch(pending, cursor);
+    if (pending.length > 0) return finishWatch(pending, cursor);
 
-    return finishWatch(await waitForNext(after, timeoutMs, () => stop.reason !== null));
+    return finishWatch(
+      await waitForNext(cursor, timeoutMs, () => stop.reason !== null), cursor);
     }
 
     // One exit for every way the call can end, so the session is always handed
     // on (or released) exactly once, and a stop is always reported.
-    function finishWatch(records: CaptureRecord[]) {
-      const last = records.length ? records[records.length - 1].timestamp : null;
+    function finishWatch(records: CaptureRecord[], cursor: string) {
+      const resumeAfter = records.length ? records[records.length - 1].timestamp : cursor;
       // Only a stop leaves nothing to resume from: a call that timed out
       // empty still belongs to a session its successor should continue, so it
-      // hands back the cursor it came in with.
-      watchSession.endRun(stop.reason !== null ? null : (last ?? after ?? null));
+      // hands back the cursor it watched from.
+      watchSession.endRun(stop.reason !== null ? null : resumeAfter);
       if (stop.reason !== null) {
         return {
           content: [
@@ -839,7 +845,9 @@ export function createServer(opts: ServerOpts): Server {
           ],
         };
       }
-      if (records.length === 0) return jsonContent({ records: [] });
+      // With no record to take a timestamp from, the client needs the cursor:
+      // a next call without `after` would skip captures taken in between.
+      if (records.length === 0) return jsonContent({ records: [], after: resumeAfter });
       return { content: records.flatMap((r) => recordContent(r, sourceDir, inline)) };
     }
   }
@@ -914,18 +922,13 @@ export function createServer(opts: ServerOpts): Server {
   // is what makes a burst safe: fs events are debounced and coalesced, so two
   // captures landing close together fan out as a single wake. If we resolved
   // with only the last record, the client would advance its cursor past the
-  // intermediate one and never see it. The cursor is `after` when given,
-  // otherwise the latest timestamp at the moment we start waiting (so a
-  // pre-existing tail isn't re-emitted). Resolves with [] on timeout.
+  // intermediate one and never see it. `baseline` is the cursor, or `''` for
+  // an empty log. Resolves with [] on timeout.
   function waitForNext(
-    after: string | undefined,
+    baseline: string,
     timeoutMs: number,
     isStopped: () => boolean,
   ): Promise<CaptureRecord[]> {
-    const startRecords = readAllRecords(logPath);
-    const baseline =
-      after ??
-      (startRecords.length ? startRecords[startRecords.length - 1].timestamp : '');
     return new Promise((resolve) => {
       let settled = false;
       const finish = (val: CaptureRecord[]) => {

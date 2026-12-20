@@ -211,9 +211,9 @@ export class WatchSession {
   }
 
   /**
-   * End a `watch` call. `resumeAfter` is the last record it returned, which is
-   * what the client is told to pass back — so the successor call can prove
-   * itself. Null when the call returned nothing to resume from.
+   * End a `watch` call. `resumeAfter` is the cursor the client is told to pass
+   * back (the last record returned, or where an empty call watched from), so
+   * the successor call can prove itself. Null when the watch was stopped.
    */
   endRun(resumeAfter: string | null): void {
     this.runs = Math.max(0, this.runs - 1);
@@ -321,7 +321,7 @@ export class WatchSession {
       sessionStarted: this.session,
       pid: null,
       expires: isoIn(GAP_GRACE_MS),
-      // Omitted when the call returned nothing to resume from. This server
+      // Omitted when there is no cursor to resume from. This server
       // remembers the session either way; the field is for a successor
       // process, and claiming a cursor we didn't emit would strand it.
       ...(resumeAfter === null ? {} : { resumeAfter }),

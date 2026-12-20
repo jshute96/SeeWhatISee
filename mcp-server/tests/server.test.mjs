@@ -116,7 +116,7 @@ function inlineBlocks(res) {
 
 /**
  * Records carried by a `watch` result. An empty watch returns a single
- * `{ records: [] }` sentinel text block; otherwise each text block is a record.
+ * `{ records: [], after }` sentinel text block; otherwise each text block is a record.
  */
 function watchRecords(res) {
   const texts = res.content.filter((c) => c.type === 'text').map((c) => JSON.parse(c.text));
@@ -663,6 +663,38 @@ test('watch caps timeout_ms at watchMaxTimeoutMs', async () => {
   }
 });
 
+for (const [name, records, first] of [
+  ['a log with captures', [record({ timestamp: '2026-04-08T20:30:00.000Z' })],
+    '2026-04-08T20:30:00.000Z'],
+  ['an empty log', [], ''],
+]) {
+  test(`an empty watch result says where to continue from: ${name}`, async () => {
+    const ctx = await setup({ records });
+    try {
+      const res = await ctx.client.callTool({ name: 'watch', arguments: { timeout_ms: 0 } });
+      const empty = JSON.parse(res.content[0].text);
+      assert.deepEqual(empty, { records: [], after: first });
+
+      // A capture taken between the two calls isn't lost.
+      appendRecord(ctx.dir, record({ timestamp: '2026-04-08T20:31:00.000Z' }));
+      const next = await ctx.client.callTool({
+        name: 'watch', arguments: { after: empty.after, timeout_ms: 2_000 },
+      });
+      assert.deepEqual(
+        watchRecords(next).map((r) => r.timestamp), ['2026-04-08T20:31:00.000Z']);
+
+      // An empty call that was given a cursor returns the same one.
+      const again = await ctx.client.callTool({
+        name: 'watch', arguments: { after: '2026-04-08T20:31:00.000Z', timeout_ms: 0 },
+      });
+      assert.deepEqual(JSON.parse(again.content[0].text),
+        { records: [], after: '2026-04-08T20:31:00.000Z' });
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+}
+
 test('watch return_inline inlines the new capture', async () => {
   const ctx = await setup({
     records: [record({ timestamp: '2026-04-08T20:30:00.000Z' })],
@@ -1105,7 +1137,7 @@ test('prompts/get for see-what-i-see-watch mentions both subscription and watch 
     const text = got.messages[0].content.text;
     assert.match(text, /captures\/stream/);
     assert.match(text, /watch/);
-    assert.match(text, /after = /);
+    assert.match(text, /`after` set to your cursor/);
   } finally {
     await ctx.cleanup();
   }
@@ -1170,7 +1202,8 @@ test('a watch call publishes a session and hands it on', async () => {
     // Nothing published until something watches.
     assert.equal(readStatus(ctx.dir), null);
     const res = await ctx.client.callTool({ name: 'watch', arguments: {} });
-    assert.deepEqual(JSON.parse(res.content[0].text), { records: [] });
+    assert.deepEqual(JSON.parse(res.content[0].text),
+      { records: [], after: record().timestamp });
 
     // The call timed out with nothing new, so the session is handed on for
     // the next call rather than dropped: no run in flight, a gap lease, and
@@ -1178,6 +1211,7 @@ test('a watch call publishes a session and hands it on', async () => {
     const gap = readStatus(ctx.dir);
     assert.equal(gap.kind, 'server');
     assert.equal(gap.pid, null);
+    assert.equal(gap.resumeAfter, record().timestamp);
     assert.ok(Date.parse(gap.expires) > Date.now());
     // No pidfile: an older --stop reads only that, and would signal a process
     // the watch is just one part of.
@@ -1560,6 +1594,32 @@ test('stop_watch ends this server’s own session between two watch calls', asyn
     assert.equal(JSON.parse(res.content[0].text).result, 'stopped');
     assert.equal(readStatus(ctx.dir), null);
     assert.equal(fs.existsSync(path.join(ctx.dir, STOP_FILE)), false);
+  } finally {
+    await ctx.cleanup();
+  }
+});
+
+test('a watch stopped for being idle leaves nothing published, and can resume', async () => {
+  const ctx = await setup({ records: [record()] });
+  const watch = async (args) => ctx.client.callTool({ name: 'watch', arguments: args });
+  try {
+    const { after } = JSON.parse((await watch({ timeout_ms: 0 })).content[0].text);
+    // The client gives up on this call, but the server goes on running it.
+    await assert.rejects(ctx.client.callTool(
+      { name: 'watch', arguments: { after, timeout_ms: 600 } }, undefined, { timeout: 100 }));
+    assert.equal(readStatus(ctx.dir).pid, process.pid);
+
+    await ctx.client.callTool({ name: 'stop_watch', arguments: {} });
+    assert.equal(readStatus(ctx.dir), null);
+    // Still nothing once the abandoned call has ended.
+    await sleep(800);
+    assert.equal(readStatus(ctx.dir), null);
+
+    appendRecord(ctx.dir, record({ timestamp: '2026-04-08T21:00:00.000Z' }));
+    const resumed = await watch({ after, timeout_ms: 2_000 });
+    assert.equal(stoppedReason(resumed), null);
+    assert.deepEqual(
+      watchRecords(resumed).map((r) => r.timestamp), ['2026-04-08T21:00:00.000Z']);
   } finally {
     await ctx.cleanup();
   }

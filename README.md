@@ -232,7 +232,7 @@ Prompts:
 - `see-what-i-see-watch` — watch for new captures and describe each one
 - `see-what-i-see-stop` — stop a running watch (uses the `stop_watch` tool)
 
-An MCP watch shows on the *Capture* page like any other, and follows the same one-watch-per-directory rule.
+An MCP watch shows on the *Capture* page like any other, and follows the same one-watch-per-directory rule. In clients that don't support resource subscriptions, a watch stops after 30 minutes with no captures or messages. You can ask the agent to resume it.
 
 How the prompts surface depends on the client. Claude Code exposes them as `/mcp__see-what-i-see__see-what-i-see`, `/mcp__see-what-i-see__see-what-i-see-watch` and `/mcp__see-what-i-see__see-what-i-see-stop`; most other clients show MCP prompts in a picker UI.
 

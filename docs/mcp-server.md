@@ -126,8 +126,14 @@ next one if none are pending.
     capture. Default and cap discussed below.
   - `return_inline?: boolean` — same meaning as on `get_latest`.
 - **Output:** the content blocks for each new record, concatenated (same
-  per-record shape as `get_latest`). A single `{ records: [] }` text
-  block if the timeout fired with nothing new.
+  per-record shape as `get_latest`). A single
+  `{ records: [], after }` text block if the timeout fired with nothing
+  new.
+  - That `after` is the cursor to pass on the next call: the one given,
+    or the newest record's timestamp when the call started (`''` for an
+    empty log).
+  - Without it, a client that hasn't received a capture yet would have no
+    cursor, and would miss captures taken between two calls.
 - **Behavior:**
   - With `after`: behaves like `--watch --after <ts>` (without
     `--catch-up-one`) — emit *all* the records it hasn't seen,
@@ -170,6 +176,22 @@ next one if none are pending.
 - **For minutes-to-hours waits, use the subscription.** That's what
   `seewhatisee://captures/stream` is for — no per-request timeout,
   server pushes whenever a capture arrives.
+- **The watch prompt's polling path** uses a 10-minute
+  timeout, which is the server's own cap (`DEFAULT_WATCH_MAX_MS`), or
+  the client's limit if the agent knows that is shorter.
+  - A client with a shorter limit gives the agent a timeout error. The
+    prompt says to treat that as an empty result and call again.
+  - It stops after 30 idle minutes (no captures or user messages), since
+    every empty call adds to the session history and uses tokens.
+  - At the limit it calls `stop_watch`, so the Capture page stops showing
+    a watch right away.
+  - The agent keeps track of the idle time. The limit is shorter than
+    the Claude skill's 2 hours because a client that ends calls after
+    60 seconds would need 120 of them to reach that.
+  - Its first call uses `timeout_ms: 0`, only to get a starting cursor.
+    A longer first call could hit the client's limit and return none.
+  - To resume, the agent passes its cursor as `after`.
+  - The subscription path has no idle limit, since waiting costs nothing.
 
 #### `stop_watch`
 
@@ -311,8 +333,8 @@ They are the MCP-side equivalents of today's two main SKILL.md files.
 - **Args:** none.
 - **Renders to:** instructions to subscribe to
   `seewhatisee://captures/stream` (preferred), or fall back to looping
-  on the `watch` tool with `after = <last record's timestamp>` if the
-  client doesn't support subscriptions. Then process each delivered
+  on the `watch` tool with `after` set to the cursor from the previous
+  call if the client doesn't support subscriptions. Then process each delivered
   record using the same template blocks.
 
 #### `see-what-i-see-stop`
@@ -376,8 +398,9 @@ does with it.
 
 - **A `watch` call** is a run: it claims the slot on entry and hands
   the session back on return, with `resumeAfter` set to the last record
-  it returned. Between two calls the session sits in a gap lease,
-  visible and stoppable.
+  it returned, or the cursor it watched from if it returned none.
+  Between two calls the session sits in a gap lease, visible and
+  stoppable.
 - **The server remembers its own session** across those calls, so a
   client moving its cursor around doesn't turn one watch into two. The
   `resumeAfter` match the CLI loops rely on is the other path: it is how

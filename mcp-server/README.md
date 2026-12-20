@@ -44,7 +44,7 @@ They surface as slash commands in clients that render MCP prompts.
 ### Tools
 
 - **`get_latest`** — returns the most recent capture record: a JSON metadata block (timestamp, URL, title, and each screenshot / HTML snapshot / selection's capture flags) followed by a `resource_link` per file carrying its `file://` `uri` + `mimeType`. Read a file via `resources/read` on that `uri`, or your own file tool at the `file://` path. Small selections are also inlined by default; `return_inline: true` additionally inlines every file (images as image content, others as embedded file resources), `false` suppresses all inlining.
-- **`watch`** — returns new capture records in the same shape as `get_latest` (`return_inline` applies too). With `after: <timestamp>`, drains anything newer immediately. Otherwise blocks for up to `timeout_ms` waiting for the next capture (defaults to ~60s, max 10 min); returns `{ records: [] }` if nothing arrives.
+- **`watch`** — returns new capture records in the same shape as `get_latest` (`return_inline` applies too). With `after: <timestamp>`, drains anything newer immediately. Otherwise blocks for up to `timeout_ms` waiting for the next capture (defaults to ~60s, max 10 min); returns `{ records: [], after: <timestamp> }` if nothing arrives, with the `after` to pass on the next call.
 
 - **`stop_watch`** — ends the watch on the capture directory and reports what it found: `{ "result": "stopped" | "queued" | "nothing", "kind": "server" | "script", "message": "..." }`. `queued` means nothing was watching at that moment and the request waits for the watch's next run. It also stops a `/see-what-i-see-watch` loop running in another tool.
 
