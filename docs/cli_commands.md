@@ -143,6 +143,15 @@ field on the record. See
   - The script keeps the place itself, in `.watch-status.json`, so it
     works even if the agent hasn't received a capture to name in
     `--after`.
+- The skill tells the agent to stop restarting after 2 idle hours (four
+  30-minute runs in a row with no captures or user messages).
+  - Each restart adds to the session history and uses tokens, so an
+    abandoned session shouldn't restart forever.
+  - The agent does the counting. The script has no idle limit.
+  - The killed run leaves its place in `.watch-status.json`, so
+    `/see-what-i-see-watch resume` can continue it later, starting with
+    the captures taken since. Without `resume`, a new watch starts and
+    skips those.
 - The watcher publishes `.watch-status.json` (and the deprecated
   `.watch.pid`) so a second invocation takes the slot from the first.
   `/see-what-i-see-stop` runs the

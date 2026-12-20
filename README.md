@@ -208,6 +208,9 @@ directory: starting a new one takes over from the old one.
 
 #### Per-agent differences
 
+- **Claude Code** stops watching after 2 hours with no captures or messages.
+  You can ask it to resume, or use `/see-what-i-see-watch resume`, to pick up
+  any captures taken since it stopped. (You can ask for a different idle limit.)
 - **Gemini CLI** can't run scripts in the background, so watching
   runs in the foreground.  Stop it by pressing *Escape*. Gemini also has a
   `/see-what-i-see-xtract` alias for `/see-what-i-see`. Gemini shows

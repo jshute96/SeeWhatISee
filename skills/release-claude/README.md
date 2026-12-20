@@ -31,6 +31,10 @@ on each snapshot. For example,
 - `/see-what-i-see` `What font is the heading on this page?`
 - `/see-what-i-see-watch` `Just report the snapshot filenames`
 
+A watch stops after 2 hours with no snapshots or messages. Use
+`/see-what-i-see-watch resume` to continue it, including any snapshots taken
+since it stopped. (You can ask for a different idle limit.)
+
 ## Installation
 
 Add the marketplace and install the plugin:

@@ -197,7 +197,8 @@ that take turns holding it.
 
 A `--loop` watcher has no gaps of its own, but its client can end it.
 Claude Code's `Monitor` does so after at most 30 minutes, and the agent
-then starts another with `--resume`.
+then starts another with `--resume`, until the watch has been idle for
+2 hours (see [cli_commands.md](cli_commands.md)).
 
 - On SIGTERM, a `--loop` run leaves its status file with `pid: null`,
   its `resumeAfter`, and a lease that has already expired. The Capture
