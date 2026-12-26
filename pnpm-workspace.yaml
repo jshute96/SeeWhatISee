@@ -7,3 +7,4 @@ allowBuilds:
 overrides:
   '@modelcontextprotocol/sdk@>=1.12.0 <1.31.0': ^1.31.0
   'cross-spawn@>=7.0.0 <7.1.1': ^7.1.1
+  'hono@>=4.0.0 <4.13.26': ^4.13.26
