@@ -4,7 +4,7 @@
 
 ## Chrome extension
 
-SeeWhatISee is the ultimate Chrome extension screenshot tool for vibe-coding: Share screenshots, HTML, or selected text with your coding agent — CLI or web.
+SeeWhatISee is the ultimate Chrome extension screenshot tool for agentic coding: Share screenshots, HTML, or selected text with your coding agent, CLI or web.
 
 **[Install from the Chrome Web Store](https://chromewebstore.google.com/detail/seewhatisee/mdfeigicgahogllcdiibkeidfllhddae).**
 

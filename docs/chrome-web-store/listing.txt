@@ -1,6 +1,6 @@
 # Summary (up to 132 characters, from manifest description):
 
-The ultimate screenshot tool for vibe-coding: Share screenshots, HTML, or selected text with your coding agent — CLI or web.
+The ultimate screenshot tool for agentic coding: Share screenshots, HTML, or selected text with your coding agent, CLI or web.
 
 
 
@@ -20,18 +20,11 @@ The ultimate screenshot tool for vibe-coding: Share screenshots, HTML, or select
   ✅  Add a prompt to tell your agent what you want
 
 
-━━━━━  SEND IT — WEB AGENTS  ━━━━━
-
-  ✅  Claude
-  ✅  ChatGPT
-  ✅  Gemini
-  ✅  Google Search
-
-
-━━━━━  SEND IT — CLI AGENTS  ━━━━━
+━━━━━  SEND IT TO CLI AGENTS  ━━━━━
 
   ✅  Claude Code
-  ✅  Gemini CLI
+  ✅  Codex
+  ✅  Antigravity
 
 Captures land in ~/Downloads/SeeWhatISee/. The bundled skills pick them up:
 
@@ -39,6 +32,14 @@ Captures land in ~/Downloads/SeeWhatISee/. The bundled skills pick them up:
         ▸ Read the latest capture
   ✅  /see-what-i-see-watch
         ▸ Run in the background, reading each new capture as it appears
+
+
+━━━━━  SEND IT TO WEB AGENTS  ━━━━━
+
+  ✅  Claude
+  ✅  ChatGPT
+  ✅  Gemini
+  ✅  Google Search
 
 
 ━━━━━  MORE FEATURES  ━━━━━
@@ -52,11 +53,10 @@ Captures land in ~/Downloads/SeeWhatISee/. The bundled skills pick them up:
   ✅  Edit image:
         ▸  Boxes, lines, arrows, redact or crop
         ▸  Zoom in / out
-        ▸  Shrink-to-content for boxes, redactions, and crops
   ✅  Edit captured HTML or selection text before saving
   ✅  Send to web chat:
         ▸  Open a fresh tab in any provider
-        ▸  Select and pin an existing chat tab as the target
+        ▸  Pin an existing chat tab as the target
         ▸  Copy/paste with the fallback widget when file upload isn't supported
 
 

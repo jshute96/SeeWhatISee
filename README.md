@@ -1,4 +1,4 @@
-<p><img src="docs/chrome-web-store/promo-tile.png" alt="SeeWhatISee — The ultimate screenshot tool for vibe-coding" width="440"></p>
+<p><img src="docs/chrome-web-store/promo-tile.png" alt="SeeWhatISee: The ultimate screenshot tool for agentic coding" width="440"></p>
 
 # SeeWhatISee Chrome Extension
 
@@ -7,11 +7,11 @@ Click the toolbar icon to open the *Capture* page. Pick what to send
 or add a prompt, and ship it to a web chatbot, a CLI agent, or other
 tools using the MCP server.
 
-- **Web targets** — *Claude*, *ChatGPT*, *Gemini*, *Google*.
-- **Agent targets** — *Claude Code*, *Codex*, *Google Antigravity* and
+- **Web targets**: *Claude*, *ChatGPT*, *Gemini*, *Google*.
+- **Agent targets**: *Claude Code*, *Codex*, *Google Antigravity* and
   *Gemini CLI*, via bundled `/see-what-i-see` skills that read captures
   saved to `~/Downloads/SeeWhatISee/`.
-- **MCP targets** (*Experimental*) — Claude Desktop, Cursor, Zed, Continue, etc.
+- **MCP targets** (*Experimental*): Claude Desktop, Cursor, Zed, Continue, etc.
 
 See [Usage](#usage) for the full feature tour, agent [Skills](#coding-agent-skills-for-claude-code-etc), or [Installation](#installation).
 
@@ -76,10 +76,10 @@ On this page, you can:
   - **Save** to a file.
 
 - The **More…** menu has extra image actions:
-  - **Shrink last drawn box to fit content** — tighten the last box or redaction you drew or edited (or the crop region) around its content, stripping whitespace or borders around the outer edges.
-  - **Replace with cropped image** — apply the crop, replacing the current image.
-  - **Convert last drawn box** — change the last box, redaction, or crop into one of the others (for when it was drawn with the wrong tool).
-  - **Copy** / **Paste image edits**, and **Import image edits from last capture** — copy a capture's drawings and crop onto another capture of the same size, for lining up before/after screenshots.
+  - **Shrink last drawn box to fit content**: tighten the last box or redaction you drew or edited (or the crop region) around its content, stripping whitespace or borders around the outer edges.
+  - **Replace with cropped image**: apply the crop, replacing the current image.
+  - **Convert last drawn box**: change the last box, redaction, or crop into one of the others (for when it was drawn with the wrong tool).
+  - **Copy** / **Paste image edits**, and **Import image edits from last capture**: copy a capture's drawings and crop onto another capture of the same size, for lining up before/after screenshots.
 
 > [!TIP]
 > If you add a prompt, the agent will follow it when reading this snapshot, focusing on highlighted areas in the screenshot.
@@ -88,8 +88,8 @@ On this page, you can:
 
 While an agent is running `/see-what-i-see-watch` (or an MCP watch), the *Capture* page shows **Watcher running** next to the buttons.
 
-- **Pause** — the watcher skips the next capture from this page, so you can save something to the history (or for another agent) without stopping the watch.
-- **Stop** — end the watch.
+- **Pause**: the watcher skips the next capture from this page, so you can save something to the history (or for another agent) without stopping the watch.
+- **Stop**: end the watch.
 
 #### *History* page
 
@@ -103,11 +103,11 @@ A searchable table of recent captures, with screenshot thumbnails, links to the 
 - The trash button deletes a capture's files and its log record.
 - **Snapshots directory** opens the capture folder in a new tab.
 
-#### **Ask** buttons — Sending to web chatbots
+#### **Ask** buttons: Sending to web chatbots
 
 Click **Ask** to send the selected files and the prompt to one of the chatbots on the web.
 
-Use the drop-down menu to select a target — opening a new tab (↗) or continuing in an existing tab (📌).
+Use the drop-down menu to select a target, either opening a new tab (↗) or continuing in an existing tab (📌).
 
 Click a provider icon to start a new tab in
 - **Claude**; Requires login. Supports **Claude Code** too, but with image uploads only.
@@ -127,8 +127,8 @@ While viewing a chatbot page, the toolbar context menu lets you **Set this tab a
 
 ##### Activating SeeWhatISee
 
-- `Ctrl+Shift+X` — open the *Capture* page.
-- `Ctrl+Shift+E` — save a screenshot (or selected text) immediately.
+- `Ctrl+Shift+X`: open the *Capture* page.
+- `Ctrl+Shift+E`: save a screenshot (or selected text) immediately.
 
 > [!TIP]
 > These are suggested defaults. Chrome might not apply them if it thinks something else uses those keys.
@@ -138,10 +138,10 @@ While viewing a chatbot page, the toolbar context menu lets you **Set this tab a
 
 ##### *Prompt* field
 
-- `Enter` — submit.
-- `Shift+Enter` or `\ Enter` — insert a newline.
-- `Ctrl+V` — *Paste as markdown* (if selection content is HTML, it's converted to markdown).
-- `Ctrl+Shift+V` — *Paste as plain text*.
+- `Enter`: submit.
+- `Shift+Enter` or `\ Enter`: insert a newline.
+- `Ctrl+V`: *Paste as markdown* (if selection content is HTML, it's converted to markdown).
+- `Ctrl+Shift+V`: *Paste as plain text*.
 
 ##### *Capture* and *Ask* buttons
 
@@ -150,17 +150,17 @@ While viewing a chatbot page, the toolbar context menu lets you **Set this tab a
 
 ##### Zoom and pan
 
-- `Alt +` / `Alt −` — zoom in / out by 2× per press.
-- `Ctrl+mouse-wheel` or trackpad pinch — zoom smoothly.
-- `Ctrl+drag` (or middle-click drag) — pan.
-- Arrow keys while panning — pan by one image pixel, for precise alignment.
+- `Alt +` / `Alt −`: zoom in / out by 2× per press.
+- `Ctrl+mouse-wheel` or trackpad pinch: zoom smoothly.
+- `Ctrl+drag` (or middle-click drag): pan.
+- Arrow keys while panning: pan by one image pixel, for precise alignment.
 
 ##### Drawing
 
-- `Shift+drag` — draw without snap and without grabbing resize handles.
-- `Ctrl+Shift+drag` — draw without grabbing resize handles, with snap still on.
-- Arrow keys while drawing or resizing — nudge the drag point by one output pixel.
-- `Ctrl+Z` — undo, and `Ctrl+Y` (or `Ctrl+Shift+Z`) — redo.
+- `Shift+drag`: draw without snap and without grabbing resize handles.
+- `Ctrl+Shift+drag`: draw without grabbing resize handles, with snap still on.
+- Arrow keys while drawing or resizing: nudge the drag point by one output pixel.
+- `Ctrl+Z`: undo. `Ctrl+Y` (or `Ctrl+Shift+Z`): redo.
 
 #### Options
 
@@ -168,9 +168,9 @@ Open the **Options** page from the toolbar context menu or with the button on th
 
 You can configure:
 
-- **Ask** button providers — Which web chat provider is the default, and which others show up.
-- *Capture* page *Prompt* settings — `Enter` behavior, and whether to *Capture* or *Ask* by default.
-- Default items to save — on the Capture page and when you double-click.
+- **Ask** button providers: Which web chat provider is the default, and which others show up.
+- *Capture* page *Prompt* settings: `Enter` behavior, and whether to *Capture* or *Ask* by default.
+- Default items to save, on the Capture page and when you double-click.
 - Toolbar icon and context menu 
   - Default actions for *Click* and *Double-click*
   - Hotkeys (set on the Chrome settings page chrome://extensions/shortcuts)
@@ -190,10 +190,10 @@ Install them for
 
 Every agent gets the same commands. In Codex, they start with `$` instead of `/`.
 
-- `/see-what-i-see` — read the latest capture and describe it
-- `/see-what-i-see-watch` — watch for new captures in the background, and look at each one as it appears
-- `/see-what-i-see-stop` — stop a running watch loop
-- `/see-what-i-see-history` — find and analyze past captures
+- `/see-what-i-see`: read the latest capture and describe it
+- `/see-what-i-see-watch`: watch for new captures in the background, and look at each one as it appears
+- `/see-what-i-see-stop`: stop a running watch loop
+- `/see-what-i-see-history`: find and analyze past captures
 
 If you've added a prompt with the capture, the agent will follow it.
 
@@ -232,19 +232,19 @@ These can be customized to make skills optimized for other tools.
 
 ### MCP server (*Experimental*)
 
-The MCP server [`@see-what-i-see/mcp-server`](https://www.npmjs.com/package/@see-what-i-see/mcp-server) exposes the same operations as the skills above, so they work in any MCP-aware client (Claude Desktop, Cursor, Zed, Continue, etc.) — not just Claude Code, Codex, Antigravity and Gemini CLI.
+The MCP server [`@see-what-i-see/mcp-server`](https://www.npmjs.com/package/@see-what-i-see/mcp-server) exposes the same operations as the skills above, so they work in any MCP-aware client (Claude Desktop, Cursor, Zed, Continue, etc.), not just Claude Code, Codex, Antigravity and Gemini CLI.
 
 Prompts:
 
-- `see-what-i-see` — read the latest capture
-- `see-what-i-see-watch` — watch for new captures and describe each one
-- `see-what-i-see-stop` — stop a running watch (uses the `stop_watch` tool)
+- `see-what-i-see`: read the latest capture
+- `see-what-i-see-watch`: watch for new captures and describe each one
+- `see-what-i-see-stop`: stop a running watch (uses the `stop_watch` tool)
 
 An MCP watch shows on the *Capture* page like any other, and follows the same one-watch-per-directory rule. In clients that don't support resource subscriptions, a watch stops after 30 minutes with no captures or messages. You can ask the agent to resume it.
 
 How the prompts surface depends on the client. Claude Code exposes them as `/mcp__see-what-i-see__see-what-i-see`, `/mcp__see-what-i-see__see-what-i-see-watch` and `/mcp__see-what-i-see__see-what-i-see-stop`; most other clients show MCP prompts in a picker UI.
 
-Some clients support an MCP server's tools but not its prompts. If your client doesn't support these prompts automatically from the MCP server, they are also available as plain skills under [`skills/mcp/`](skills/mcp/) — install those skills and they'll drive the `see-what-i-see` MCP server's tools directly.
+Some clients support an MCP server's tools but not its prompts. If your client doesn't support these prompts automatically from the MCP server, they are also available as plain skills under [`skills/mcp/`](skills/mcp/). Install those skills and they'll drive the `see-what-i-see` MCP server's tools directly.
 
 See the [npm page](https://www.npmjs.com/package/@see-what-i-see/mcp-server) for details.
 
@@ -425,12 +425,12 @@ files plus an updated `log.json`.
 
 Each capture writes one or more of these, by filename prefix:
 
-- `screenshot-<timestamp>.png` — the captured PNG (or JPG).
-- `contents-<timestamp>.html` — the captured full-page HTML.
-- `selection-<timestamp>.{html,txt,md}` — the captured text selection. Exactly one file per capture — the extension reflects the format the user picked (HTML fragment, plain text, or markdown).
+- `screenshot-<timestamp>.png`: the captured PNG (or JPG).
+- `contents-<timestamp>.html`: the captured full-page HTML.
+- `selection-<timestamp>.{html,txt,md}`: the captured text selection. Exactly one file per capture; the extension reflects the format the user picked (HTML fragment, plain text, or markdown).
 
 A single Capture may include any subset of these (or
-none — a URL-only record is valid). Filenames are pinned at capture
+none, since a URL-only record is valid). Filenames are pinned at capture
 time so multiple saves within one run overwrite in place.
 
 ### `log.json`
@@ -452,24 +452,24 @@ of recent captures.
 Every record has `timestamp`. The remaining fields are optional, and only
 present when that item was included or available.
 
-- `timestamp` — ISO 8601 UTC timestamp of the capture.
-- `screenshot` — present when a PNG screenshot was saved.
-    - `filename` — filename of the PNG.
-    - `hasHighlights` — `true` if the user added highlights.
-    - `hasRedactions` — `true` if the user blacked out at least one region.
-    - `isCropped` — `true` if the image was cropped to a user-selected region.
-- `contents` — present when the full-page HTML was saved.
-    - `filename` — filename of the HTML snapshot.
-    - `isEdited` — `true` if the user edited the HTML content before saving.
-- `selection` — present when the text selection was saved.
-    - `filename` — filename of the selection file (`.html`, `.txt`, or `.md`).
-    - `format` — one of `"html"`, `"text"`, `"markdown"`.
-    - `isEdited` — `true` if the user edited the captured body before saving.
-- `prompt` — user-entered prompt from the *Capture* page
+- `timestamp`: ISO 8601 UTC timestamp of the capture.
+- `screenshot`: present when a PNG screenshot was saved.
+    - `filename`: filename of the PNG.
+    - `hasHighlights`: `true` if the user added highlights.
+    - `hasRedactions`: `true` if the user blacked out at least one region.
+    - `isCropped`: `true` if the image was cropped to a user-selected region.
+- `contents`: present when the full-page HTML was saved.
+    - `filename`: filename of the HTML snapshot.
+    - `isEdited`: `true` if the user edited the HTML content before saving.
+- `selection`: present when the text selection was saved.
+    - `filename`: filename of the selection file (`.html`, `.txt`, or `.md`).
+    - `format`: one of `"html"`, `"text"`, `"markdown"`.
+    - `isEdited`: `true` if the user edited the captured body before saving.
+- `prompt`: user-entered prompt from the *Capture* page
   flow, giving instructions for agents on what to do with this capture.
-- `url` — URL of the captured page.
-- `title` — Title of the captured page.
-- `imageUrl` — URL of a specific image the user captured on the page.
+- `url`: URL of the captured page.
+- `title`: Title of the captured page.
+- `imageUrl`: URL of a specific image the user captured on the page.
 
 `filename` fields have file basenames in `log.json` in the `Downloads` folder.
 The scripts that extract these records to pass to agents expand `filename` to hold absolute paths.
@@ -532,7 +532,7 @@ pnpm run test:mcp-server   # run the MCP server's tests (in-memory transport)
 ```
 
 The tests load the unpacked extension from `dist/` and drive it by
-calling capture functions on the background service worker — Playwright
+calling capture functions on the background service worker. Playwright
 can't click the browser toolbar, so each capture mode is also exposed
 on `self.SeeWhatISee` for test/console access.
 
@@ -554,9 +554,9 @@ The plugin won't update if the version is the same.
 
 To make an update possible, bump `plugins[0].version` in `skills/release-claude/.claude-plugin/marketplace.json`. That's the field Claude Code uses for cache invalidation on this relative-path plugin; `plugin.json` intentionally has no `version` field. See `docs/claude-plugin.md` for the full story.
 
-Users still need to run `/plugin marketplace update` followed by `/plugin` to pick up the new version — third-party marketplaces do not auto-update on startup.
+Users still need to run `/plugin marketplace update` followed by `/plugin` to pick up the new version, because third-party marketplaces do not auto-update on startup.
 
-Release new versions to users by running `skills/copy-claude-plugin-release.sh`, which mirrors `skills/release-claude/` — the plugin, the marketplace catalog, and the release repo's README and other files — into the sibling [SeeWhatISee-claude](https://github.com/jshute96/SeeWhatISee-claude) release repo. Commit and push that repo to publish.
+Release new versions to users by running `skills/copy-claude-plugin-release.sh`, which mirrors `skills/release-claude/` (the plugin, the marketplace catalog, and the release repo's README and other files) into the sibling [SeeWhatISee-claude](https://github.com/jshute96/SeeWhatISee-claude) release repo. Commit and push that repo to publish.
 
 The other clients have the equivalent scripts: `skills/copy-antigravity-plugin-release.sh` for [SeeWhatISee-antigravity](https://github.com/jshute96/SeeWhatISee-antigravity), `skills/copy-codex-plugin-release.sh` for [SeeWhatISee-codex](https://github.com/jshute96/SeeWhatISee-codex), and `skills/copy-gemini-extension-release.sh` for [SeeWhatISee-gemini](https://github.com/jshute96/SeeWhatISee-gemini).
 
@@ -579,12 +579,12 @@ scripts/SeeWhatISee.py --watch --loop           # keep printing captures until ^
 scripts/SeeWhatISee.py --stop                   # stop a watcher started from another shell
 ```
 
-A second `--watch` on the same directory takes over from the first — so
+A second `--watch` on the same directory takes over from the first, so
 starting one from a shell stops an agent's `/see-what-i-see-watch` loop.
 Add `--no-lockfiles` to watch alongside it instead.
 
-The capture history — `log.json` plus the older `history-*.json`
-files — can be listed and filtered too:
+The capture history (`log.json` plus the older `history-*.json`
+files) can be listed and filtered too:
 
 ```bash
 scripts/SeeWhatISee.py --limit 5                # the 5 most recent captures
@@ -602,7 +602,7 @@ capture directory that no capture in the history refers to.
 
 ### MCP server
 
-`mcp-server/` holds a TypeScript MCP server that exposes the same captures the skills do (`get_latest`, `watch`, `stop_watch`) plus resources — captured files are readable as `file://` resources (discovered via the `resource_link`s in tool results) and a subscribable stream that pushes notifications when new captures arrive. It's a separate package, wired into the root install as a pnpm workspace, so the root `pnpm install` covers it.
+`mcp-server/` holds a TypeScript MCP server that exposes the same captures the skills do (`get_latest`, `watch`, `stop_watch`) plus resources: captured files are readable as `file://` resources (discovered via the `resource_link`s in tool results) and a subscribable stream that pushes notifications when new captures arrive. It's a separate package, wired into the root install as a pnpm workspace, so the root `pnpm install` covers it.
 
 Design doc: `docs/mcp-server.md`.
 
@@ -612,11 +612,11 @@ Build the single-file bundle:
 pnpm run build:mcp-server
 ```
 
-That produces `mcp-server/dist/seewhatisee-mcp.js` — a single bundled Node script with a `#!/usr/bin/env node` shebang, ready to run.
+That produces `mcp-server/dist/seewhatisee-mcp.js`, a single bundled Node script with a `#!/usr/bin/env node` shebang, ready to run.
 
 #### Try it with the MCP Inspector
 
-The fastest way to poke at the server is the official inspector — a local web UI that lists tools, lets you call each one with form-filled args, reads/subscribes to resources, and renders prompts:
+The fastest way to poke at the server is the official inspector, a local web UI that lists tools, lets you call each one with form-filled args, reads/subscribes to resources, and renders prompts:
 
 ```bash
 pnpm dlx @modelcontextprotocol/inspector node "$(pwd)/mcp-server/dist/seewhatisee-mcp.js"
@@ -638,7 +638,7 @@ Inside any Claude Code session after that, the `get_latest` / `watch` / `stop_wa
 pnpm run test:mcp-server
 ```
 
-End-to-end tests use the SDK's in-memory transport — no subprocess, no stdio framing, just a `Client` and `Server` linked inside one Node process.
+End-to-end tests use the SDK's in-memory transport: no subprocess, no stdio framing, just a `Client` and `Server` linked inside one Node process.
 
 #### Making an npm release of the MCP server
 
@@ -651,7 +651,7 @@ scripts/release-mcp-server.sh patch --no-gh-release   # npm-only release, skip G
 
 Bumps `mcp-server/package.json`, runs tests + build, commits, tags as `mcp-server-vX.Y.Z`, publishes to npm, pushes, and (by default) drafts a GitHub release. Requires `pnpm login` and `gh auth login` first. See the script header for the rollback recipe if `pnpm publish` fails after the local commit lands.
 
-The first publish — to register the name on npm — is manual: `cd mcp-server && pnpm publish`. Subsequent releases use this script.
+The first publish (to register the name on npm) is manual: `cd mcp-server && pnpm publish`. Subsequent releases use this script.
 
 ### Building a Chrome extension release
 
@@ -676,29 +676,29 @@ GitHub UI.
 
 ### Code layout
 
-- `src/` — TypeScript sources and `manifest.json`:
-  - `src/background/` — MV3 service-worker modules.
-  - `src/ask/` — Ask-flow logic on the SW side.
-  - `src/capture/` — SW-side "save a thing" pipeline.
-  - `src/capture-page/` — Capture-page controller submodules.
-  - `src/icons/` — toolbar action icons and provider brand logos.
-- `dist/` — built extension (gitignored, loaded unpacked into Chrome)
-- `scripts/build.mjs` — build script (cleans `dist/`, copies icons and
+- `src/`: TypeScript sources and `manifest.json`
+  - `src/background/`: MV3 service-worker modules.
+  - `src/ask/`: Ask-flow logic on the SW side.
+  - `src/capture/`: SW-side "save a thing" pipeline.
+  - `src/capture-page/`: Capture-page controller submodules.
+  - `src/icons/`: toolbar action icons and provider brand logos.
+- `dist/`: built extension (gitignored, loaded unpacked into Chrome)
+- `scripts/build.mjs`: build script (cleans `dist/`, copies icons and
   manifest, runs `tsc`)
-- `skills/` — Common templates for the per-client skills, and update
+- `skills/`: Common templates for the per-client skills, and update
   scripts. Each `skills/release-<client>/` is a complete image of a
   release repo, copied out to it by `skills/copy-release.sh`:
   - `skills/release-claude/` → [SeeWhatISee-claude](https://github.com/jshute96/SeeWhatISee-claude)
   - `skills/release-gemini/` → [SeeWhatISee-gemini](https://github.com/jshute96/SeeWhatISee-gemini)
   - `skills/release-antigravity/` → [SeeWhatISee-antigravity](https://github.com/jshute96/SeeWhatISee-antigravity)
   - `skills/release-codex/` → [SeeWhatISee-codex](https://github.com/jshute96/SeeWhatISee-codex)
-- `mcp-server/` — standalone TS MCP server (pnpm workspace) that exposes
+- `mcp-server/`: standalone TS MCP server (pnpm workspace) that exposes
   captures over the Model Context Protocol; bundled to a single
   `dist/seewhatisee-mcp.js` for distribution
-- `tests/e2e/` — Playwright tests
-- `tests/fixtures/extension.ts` — fixture that loads the extension and
+- `tests/e2e/`: Playwright tests
+- `tests/fixtures/extension.ts`: fixture that loads the extension and
   exposes its service worker
-- `docs/` — design docs and the file index
+- `docs/`: design docs and the file index
 
 ## License
 
