@@ -289,6 +289,10 @@ Add this to `$HOME/.claude/settings.json` to avoid those prompts.
 
 ### Codex plugin
 
+> [!NOTE]
+> The Codex plugin is new and still under development. It hasn't been tested as
+> much as the Claude Code plugin.
+
 Add the marketplace and install the plugin:
 
 ```bash
@@ -302,8 +306,11 @@ This installs the released version from the
 Then start a new Codex session. Codex skills start with `$`, like `/` in Claude
 Code. Type `$see` to list these skills, and pick one.
 
-- Starting or stopping a watch runs a script outside Codex's sandbox, so Codex
-  may ask you to approve it.
+- Watching only works in modes that can run scripts outside Codex's sandbox, such
+  as **Ask for approval** or **Approve for me**. These might not be your default:
+  in folders you haven't trusted, Codex starts in a mode that blocks watching.
+  Use `/permissions` to switch modes, or use `$see-what-i-see` to read captures
+  one at a time.
 - To update, use `codex plugin marketplace upgrade see-what-i-see-marketplace`.
 - To uninstall, use `codex plugin remove see-what-i-see@see-what-i-see-marketplace`.
 

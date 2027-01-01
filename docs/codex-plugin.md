@@ -115,6 +115,26 @@ call, so we don't use it.
 - The watch and stop prompts ask to run outside the sandbox from the
   start, and suggest a rule for just that script's path, which the user
   can approve permanently.
+- Whether Codex (0.180.0) considers those requests depends on the mode.
+  - In a trusted folder, it starts in **Approve for me** (approval policy
+    `on-request`), which allows them.
+  - In an untrusted folder, it starts with a `granular` policy that has
+    `sandbox_approval` off. It rejects them without asking.
+  - Codex asks about trust only in some folders, such as Git repos and ones
+    with a `.codex` directory. Others are untrusted without any notice.
+  - **Ask for approval** and **Approve for me** in `/permissions` change the
+    policy to `on-request`, for that session only.
+  - **Full Access** has no sandbox, but its `never` policy rejects
+    `require_escalated`. The prompts leave it out in that mode.
+  - The prompts tell the user about `/permissions` when a request is rejected.
+- Don't test with `-a on-request`, which hides the default behavior. Test in
+  both trusted and untrusted folders.
+- An `allow` rule in `~/.codex/rules/` also lets a script run outside the
+  sandbox, even in an untrusted folder. We don't suggest it:
+  - The rule needs the script's full path, which has the plugin version in it,
+    so it stops working after an update.
+  - In an untrusted folder, it works only for commands that don't set
+    `require_escalated`, and our prompts set it.
 - With automatic approval review turned on, the watch started without
   asking the user.
 - Don't suggest adding the capture directory to Codex's writable

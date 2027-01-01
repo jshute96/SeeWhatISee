@@ -20,6 +20,8 @@ On Windows PowerShell, run scripts with Git Bash, not plain `bash`: `& "C:\Progr
 Do this once, when the user asks to start watching. If you're here because a message from the watcher arrived, skip to the section for that message.
 
 1. **Start the watcher.** Run `scripts/watch.sh` with a short `yield_time_ms` (3000). Run it **outside the sandbox from the start**, with `sandbox_permissions: "require_escalated"`. It can't work inside the sandbox. Set `prefix_rule` to just the script's absolute path, so the user can choose to approve it for future sessions too.
+   - If this session has no sandbox (`danger-full-access`), leave out `sandbox_permissions` and `prefix_rule`. Codex rejects them there.
+   - If Codex rejects the request because of the session's approval policy, the script didn't run. Tell the user to use `/permissions`, choose **Ask for approval** or **Approve for me**, and then try again.
    - It keeps running in a background terminal. It replaces any previous watcher by itself.
    - If the user asked to resume the watch, add `--resume`. It continues the last watch, starting with any captures taken since it ended. (If the last watch was stopped on request, `--resume` starts a new watch.)
    - It stops after 2 hours without captures. If the user asked for a different idle limit, add `--idle-minutes <minutes>`.

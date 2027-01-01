@@ -55,11 +55,21 @@ Then start a new Codex session.
 - To update, use `codex plugin marketplace upgrade see-what-i-see-marketplace`.
 - To uninstall, use `codex plugin remove see-what-i-see@see-what-i-see-marketplace`.
 
-### Approvals
+### Permissions for watching
 
-Starting or stopping a watch runs a script outside Codex's sandbox, so Codex
-may ask you to approve it. You can choose to always allow that script. Codex
-may ask again after the plugin updates.
+Starting or stopping a watch runs a script outside Codex's sandbox. That only
+works in modes that allow it, such as these. Use `/permissions` to choose one.
+
+- **Ask for approval**: Codex asks you to approve the script. You can choose to
+  always allow it. Codex may ask again after the plugin updates.
+- **Approve for me**: Codex reviews the script itself, and asks you only if it
+  looks unsafe. This is the default in folders you've told Codex to trust.
+
+In folders that you haven't trusted, Codex starts in a mode that rejects the
+script without asking you.
+
+Without one of these modes, you can still use `$see-what-i-see` to read snapshots
+one at a time, and `$see-what-i-see-history` to find past ones.
 
 ### Requirements
 
