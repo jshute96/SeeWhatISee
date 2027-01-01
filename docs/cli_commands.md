@@ -256,6 +256,9 @@ The backend actions for anything beyond the latest capture. The
   newest end and stops as soon as it has N matches, so it never opens
   history files it wouldn't emit from. `--all` reads everything, by
   definition.
+- **A missing capture directory is an error**, as for `--get-latest` and
+  `--stop`. Otherwise an agent whose sandbox hides the directory would
+  take the empty output for an empty history.
 - **Actions.**
   - `--all` — every record.
   - `--limit N` — the N most recent records, still emitted oldest
@@ -487,8 +490,12 @@ the candidates.
   and otherwise — between two runs of a single-shot loop — leaves a
   stop request the session's next run answers on entry. Either way it
   clears the files of the [watch protocol](watch-protocol.md).
-  (`watch.sh --stop` reaches the same backend code path, since the
-  watch wrapper forwards arbitrary flags through.)
+- On Windows, or when the run is in another sandbox, it asks the run to
+  stop through a file instead of a signal.
+- It fails with an error if the capture directory doesn't exist, since a
+  sandbox may be hiding it.
+- `watch.sh --stop` reaches the same backend code path, since the
+  watch wrapper forwards arbitrary flags through.
 - Present in every bundle. On the single-shot loops (Gemini,
   Antigravity) it stops the iteration a `/see-what-i-see-watch` loop is
   currently waiting in; that iteration's non-zero exit is what stops the

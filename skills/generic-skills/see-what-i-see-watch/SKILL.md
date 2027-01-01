@@ -7,13 +7,15 @@ Watch for new captures from the SeeWhatISee Chrome extension. Each time a captur
 
 To look for older captures (the last few, by date or time, by site, or by text), use the `see-what-i-see-history` skill.
 
-**If anything fails, do not try to debug or fix anything. Just report the failure.**
+**If anything fails, do not try to debug or fix anything. Just report the failure.** (One exception below for sandbox errors.)
 
 **Do not read the scripts.** Pick the appropriate one and run it.
 
 On Windows PowerShell, run scripts with Git Bash, not plain `bash`: `& "C:\Program Files\Git\bin\bash.exe" "<script>" <flags>`. If it isn't there, look for Git's folder with `where.exe git`, or tell the user to install [Git for Windows](https://git-scm.com/downloads/win).
 
 ## Getting captures in a loop
+
+**If a script exits with an error that mentions a sandbox,** run the same command again outside the sandbox. Start all later runs outside the sandbox too. This doesn't count as the watch stopping.
 
 Pick the approach that fits your tool. It comes down to two independent questions:
 

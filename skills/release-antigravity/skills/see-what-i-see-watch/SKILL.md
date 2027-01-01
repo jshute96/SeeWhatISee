@@ -7,7 +7,7 @@ Watch for new captures from the SeeWhatISee Chrome extension. Each time a captur
 
 To look for older captures (the last few, by date or time, by site, or by text), use the `see-what-i-see-history` skill.
 
-**If anything fails, do not try to debug or fix anything. Just report the failure.**
+**If anything fails, do not try to debug or fix anything. Just report the failure.** (One exception below for sandbox errors.)
 
 **Do not read the script.** Just run it, following the instructions below.
 
@@ -23,12 +23,13 @@ The run happens in the background, so the user can keep prompting you while it w
 
 2. **Check the exit code.**
    - **3 (stopped on request):** tell the user the watch was stopped — stderr says whether that was a stop request or another watcher taking over — and do NOT restart.
+   - **1, with an error that mentions a sandbox:** run the same command again outside the sandbox, then check its exit code the same way. Start all later runs outside the sandbox too.
    - **Other non-zero (killed or errored):** tell the user the watcher stopped unexpectedly and do NOT restart.
    - **Zero:** a capture arrived — continue.
 
 3. **Process the record** it printed (see below).
 
-4. **Start the next iteration.** Run `./scripts/watch-once.sh --after <timestamp of the record you just processed>` and go back to step 2.
+4. **Start the next iteration.** Run `./scripts/watch-once.sh --after <timestamp of the record you just processed>`, outside the sandbox if an earlier run needed that, and go back to step 2.
 
 Always pass `--after <timestamp of the last record you processed>` on the follow-up runs. That makes each run emit the single next capture after that timestamp — returning immediately if one was already waiting while you were busy.
 

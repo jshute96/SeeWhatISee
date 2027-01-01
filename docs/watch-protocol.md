@@ -8,8 +8,9 @@ and how its Stop button ends one.
   native messaging.
 - Script to script — `--stop`, or one watcher replacing another — the
   request goes by signal instead; see [below](#asking-by-signal--stop-and-takeovers).
-  On Windows it goes through the same files; see
-  [Without signals](#without-signals-windows).
+  On Windows, and between sandboxes, it goes through the same files; see
+  [Without signals](#without-signals-windows) and
+  [Between sandboxes](#between-sandboxes).
 
 Code: `skills/SeeWhatISee.py` (script side),
 `src/capture/watch-status.ts` (protocol),
@@ -63,6 +64,8 @@ is only one part of:
   through JavaScript's `Date`.
 - **`pid`** — the run in flight, or `null` in a gap. What `--stop` and
   a replacing watcher signal, when there is one.
+- **`pidNamespace`** — which set of processes `pid` belongs to. Written
+  only on Linux, by the script. See [Between sandboxes](#between-sandboxes).
 - **`expires`** — the freshness deadline, and the whole of it. There is
   no separate heartbeat field to reason about.
 - **`resumeAfter`** — the `--after` value the next run of this session
@@ -118,8 +121,8 @@ is only one part of:
 - The script reads it only as a fallback: no session file but a live
   pidfile means an old bundle's watcher holds the slot, so stop or
   displace that.
-- To remove it later: drop the fallback in `watcher_pid` and the write
-  in `claim_watch_slot` (plus its cleanup in `clear_watch_files`). The
+- To remove it later: drop `pidfile_pid`, the fallback in `watcher_pid`,
+  the write in `claim_watch_slot`, and the cleanup of the file. The
   extension never reads or writes it, so nothing changes there.
 
 ### Sessions that outlive their process
@@ -269,6 +272,9 @@ follows it, and then waits for more.
    `pid` — or, for an old bundle's watcher, a live `.watch.pid` with no
    session file — gets the takeover signal and the escalation behind
    it. Only then is the slot free.
+   - A run that can't be signalled, on Windows or in another sandbox,
+     is displaced by step 3 alone. It exits at its next poll, when it
+     reads a record that isn't its own.
    - A `kind: "server"` session is displaced without a signal: writing
      our own record over it *is* the notice, and the server steps aside
      when it reads one that isn't its session's.
@@ -365,9 +371,11 @@ the CLI.
 | State it finds | What it does | What it says |
 |---|---|---|
 | live `pid`, `kind` absent | signals it | `Stopping existing watcher` |
+| live run that can't be signalled (on Windows, or in another sandbox) | writes the request, waits for the record to clear | `Stopping existing watcher` |
 | `kind: "server"` | writes the request, waits for the record to clear | `Asked the MCP server ... to stop` |
 | `pid: null` with `resumeAfter` | writes the request, zeroes the lease | `The watch on <dir> will stop when the agent next runs it` |
 | no session, or an expired one with nothing to resume | clears leftovers | `No watch to stop` |
+| no capture directory, or a request it can't write there | exits 1 | an error that suggests running outside the sandbox |
 
 ## Asking by signal — `--stop` and takeovers
 
@@ -419,7 +427,9 @@ the files instead:
   watcher checks on every poll that the record still names it, and exits
   with `Stopping: replaced by a new watcher` when it doesn't.
 - **A run counts as live** while its lease hasn't expired, rather than
-  while its pid exists.
+  while its pid exists. `--stop` asks even after that, since a live run
+  takes up to 30 seconds to renew its lease after the computer wakes
+  from sleep.
 - **A watcher that was killed** leaves its record behind. `--stop` gets
   no answer, so it clears the files and reports `No watch to stop`. If
   the record has a `resumeAfter`, the request waits for the next run
@@ -433,6 +443,38 @@ files, and reading the status file and `log.json`.
 
 `HAVE_SIGNALS` in the script selects this path. The tests cover it on
 any platform by removing the two signals before running the script.
+
+### Between sandboxes
+
+A sandbox can give each command its own process numbers, as
+Antigravity's does in Auto mode. A `pid` saved in one sandbox means
+nothing in another. It can even be the number of an unrelated process
+there, or of the script reading it.
+
+- Each run records its `pidNamespace`: the Linux namespace number, and
+  the start time of that namespace's first process. Linux reuses the
+  number alone once a sandbox is gone.
+- When the record's `pidNamespace` isn't the reader's, the script never
+  signals the `pid`. It stops or takes over the watch through the files,
+  exactly as on Windows.
+- `.watch.pid` can hold only the number. It is ignored when the status
+  file shows that the same number came from another sandbox.
+- Anything that rewrites a record must keep its `pidNamespace` with its
+  `pid`, as the MCP server's `stop_watch` does.
+- A record without `pidNamespace` is from an older script, and its `pid`
+  is signalled as before.
+- Every run checks on each poll whether another has replaced its record,
+  since it can't know whether the next one will be able to signal it.
+
+Files are not used for everything, because signals also end a watcher
+that is stuck, and ones from older versions that don't check the files.
+
+A sandbox can also hide the capture directory or make it read-only:
+
+- `--stop` and the actions that read captures report a missing directory
+  as an error, rather than as no watch or no captures.
+- `--stop` also reports an error when it can't write a request. In a
+  read-only directory with no watch, it still reports `No watch to stop`.
 
 ### Exit codes a loop reads
 
@@ -482,7 +524,9 @@ removal is the script's:
 The status file is written to `.watch-status.json.<pid>.tmp` beside it
 and renamed into place, so a reader never catches it half-written. Same
 directory (the rename is only atomic within a filesystem) and
-pid-suffixed, so two runs racing for the slot can't collide on it.
+pid-suffixed, so two runs racing for the slot don't collide on it. Runs
+in separate sandboxes can share a pid, but would also have to write at
+the same moment.
 
 ## Pausing — captures a watcher passes over
 
@@ -579,3 +623,8 @@ clean exit code:
 - An old script takes the slot through `.watch.pid` alone and knows
   nothing about the session file, so it strands one. The lease covers
   that: the page ignores it, and the next new-script run overwrites it.
+- An old watcher in another sandbox can't be replaced. It doesn't check
+  whether it was displaced, so its next heartbeat overwrites the new
+  watcher's record, and the new watcher exits. `--stop` can't reach the
+  old one either, since its record doesn't show which sandbox its `pid`
+  is from. The Capture page's Stop button does end it.

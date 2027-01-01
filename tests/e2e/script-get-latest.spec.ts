@@ -150,6 +150,19 @@ test.describe('SeeWhatISee.py --get-latest', () => {
     expect(r.exitCode).toBe(0);
   });
 
+  test('a missing capture directory is an error that mentions a sandbox', () => {
+    const missing = path.join(tmpDir, 'missing');
+    for (const action of ['--get-latest', '--all', '--limit=3']) {
+      const { status, stdout, stderr } = spawnSync(
+        ...scriptCommand(SCRIPT, [action, '--directory', missing]),
+        { timeout: 5_000, encoding: 'utf8' });
+      expect(status, action).toBe(1);
+      expect(stdout, action).toBe('');
+      expect(stderr, action).toContain(`${missing} not found`);
+      expect(stderr, action).toContain('ran in a sandbox');
+    }
+  });
+
   test('errors when log.json does not exist', () => {
     const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'swis-empty-'));
     const r = run(['--directory', emptyDir]);

@@ -1655,6 +1655,26 @@ test('stop_watch queues for someone else’s watch between runs', async () => {
   }
 });
 
+test('stop_watch keeps the sandbox that a saved pid came from', async () => {
+  // Without it, the script would signal whatever has that pid here.
+  const ctx = await setup({ records: [record()] });
+  try {
+    fs.writeFileSync(path.join(ctx.dir, STATUS_FILE), JSON.stringify({
+      sessionStarted: '2026-04-08T19:00:00.000000Z',
+      pid: 34,
+      pidNamespace: 'pid:[1]@1',
+      expires: new Date(Date.now() + 60_000).toISOString(),
+    }));
+    const res = await ctx.client.callTool({ name: 'stop_watch', arguments: {} });
+    assert.equal(JSON.parse(res.content[0].text).result, 'queued');
+    const left = JSON.parse(fs.readFileSync(path.join(ctx.dir, STATUS_FILE), 'utf8'));
+    assert.equal(left.pid, 34);
+    assert.equal(left.pidNamespace, 'pid:[1]@1');
+  } finally {
+    await ctx.cleanup();
+  }
+});
+
 test('a real watch script takes the slot without signalling the server', async () => {
   // The protocol's promise: a `kind: "server"` session is never signalled,
   // because the signal would land on a process the watch is only one part of.

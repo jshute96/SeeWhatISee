@@ -97,8 +97,9 @@ ENTRY_READ_SECONDS = 10
 # `.watch.pid` is the original lock — one line, the pid — and is now
 # **deprecated**, written only so older versions of this script can
 # still find and replace us. Its format is frozen: old code parses the
-# whole file as an integer. Nothing here reads it except `watcher_pid`'s
-# fallback, so later we could stop writing this file.
+# whole file as an integer. It is read only to find an older version's
+# watcher (`watcher_pid`) and to clean the file up, so later we could
+# stop writing it.
 STATUS_FILE = ".watch-status.json"
 PID_FILE = ".watch.pid"
 # The odd one out, with no leading dot: the extension can only put a
@@ -145,10 +146,35 @@ EXIT_STOPPED = 3
 # nearly any signal number, so it can't be used even to check that a pid
 # exists. Without them, watchers are asked to exit through files only:
 # `watch-stop.json` for a stop, and overwriting the status file for a
-# takeover. See docs/watch-protocol.md -> "Without signals".
+# takeover. See docs/watch-protocol.md -> "Without signals". The same
+# goes for a watcher in another sandbox; see `foreign_pid`.
 HAVE_SIGNALS = hasattr(signal, "SIGUSR1")
 STOP_SIGNAL = signal.SIGUSR1 if HAVE_SIGNALS else None
 TAKEOVER_SIGNAL = signal.SIGUSR2 if HAVE_SIGNALS else None
+
+
+def pid_namespace():
+    """A name for the set of processes our pids refer to, or None.
+
+    A sandbox can give each command its own pid numbering, as
+    Antigravity's does. A pid saved in one means nothing in another, or
+    names some unrelated process there, so watchers record which one
+    theirs belongs to. Linux only: None elsewhere.
+
+    Linux reuses the namespace's number once it's gone, so the start
+    time of its first process is included.
+    """
+    try:
+        name = os.readlink("/proc/self/ns/pid")
+        with open("/proc/1/stat", encoding="utf-8", errors="replace") as handle:
+            # Field 22. The command name in field 2 can contain spaces.
+            started = handle.read().rsplit(")", 1)[1].split()[19]
+    except (OSError, IndexError):
+        return None
+    return "%s@%s" % (name, started)
+
+
+PID_NAMESPACE = pid_namespace()
 
 USAGE = """\
 Usage: SeeWhatISee.py [ACTIONS] [OPTIONS]
@@ -1265,7 +1291,8 @@ def kill_pid(pid, request):
     True if it was alive to be signalled, False if there was nothing
     there — a pid nobody is using any more reads as "already stopped".
     """
-    if pid is None or not pid_alive(pid):
+    # Our own pid in a watch file is from another sandbox's numbering.
+    if pid is None or pid == os.getpid() or not pid_alive(pid):
         return False
     for sig, patience in ((request, 2.0),
                           (signal.SIGTERM, 0.5),
@@ -1343,8 +1370,25 @@ def read_status(status_path):
     return data if isinstance(data.get("sessionStarted"), str) else None
 
 
+def foreign_pid(status):
+    """Whether the record's pid belongs to another sandbox's numbering.
+
+    Nothing can be learned from such a pid or signalled through it. Like
+    on Windows, its lease shows whether the run is live, and the files
+    are how to stop it.
+
+    A record with no `pidNamespace` is from an older script or another
+    platform, and is taken to be ours.
+    """
+    return (status is not None
+            and valid_pid(status.get("pid")) is not None
+            and status.get("pidNamespace") not in (None, PID_NAMESPACE))
+
+
 def status_pid(status_path):
     """The pid of the run the status file names, or None for a gap.
+
+    Also None for a pid from another sandbox; see `foreign_pid`.
 
     A `kind: "server"` session names a process the watch is only one
     part of, and one no signal may be aimed at — so as far as everything
@@ -1352,9 +1396,23 @@ def status_pid(status_path):
     displaced by taking the slot from it, and stopped by asking.
     """
     status = read_status(status_path)
-    if status is None or status.get("kind") == SERVER_KIND:
+    if (status is None or status.get("kind") == SERVER_KIND
+            or foreign_pid(status)):
         return None
     return valid_pid(status.get("pid"))
+
+
+def pidfile_pid(source_dir):
+    """The pid in `.watch.pid`, or None if it's from another sandbox.
+
+    The file can only hold the number, so the status file naming the
+    same one is what shows where it came from.
+    """
+    pid = read_pid(os.path.join(source_dir, PID_FILE))
+    status = read_status(os.path.join(source_dir, STATUS_FILE))
+    if foreign_pid(status) and status["pid"] == pid:
+        return None
+    return pid
 
 
 def write_status(status_path, session, pid, lease_seconds, resume_after=None,
@@ -1381,6 +1439,8 @@ def write_status(status_path, session, pid, lease_seconds, resume_after=None,
     payload = {"sessionStarted": session,
                "pid": pid,
                "expires": iso_in(lease_seconds)}
+    if pid is not None and PID_NAMESPACE is not None:
+        payload["pidNamespace"] = PID_NAMESPACE
     if resume_after is not None:
         payload["resumeAfter"] = resume_after
     if kind is not None:
@@ -1430,8 +1490,8 @@ def write_stop_request(stop_path, session, pid=None):
         with open(stop_path, "w", encoding="utf-8") as handle:
             json.dump(payload, handle)
             handle.write("\n")
-    except OSError:
-        pass
+    except OSError as error:
+        die_unwritable("can't write to the capture directory", error)
 
 
 def clear_if_gone(path, named_pid, stopped_pid):
@@ -1460,7 +1520,7 @@ def watcher_pid(source_dir):
     # slot, and reading only that would report nothing to stop while it
     # keeps running. Falling back to the dead pid keeps the caller able
     # to clear the file it left behind.
-    return read_pid(os.path.join(source_dir, PID_FILE)) or pid
+    return pidfile_pid(source_dir) or pid
 
 
 def clear_status_temps(source_dir):
@@ -1485,8 +1545,10 @@ def clear_watch_files(source_dir, stopped_pid):
     """
     status_path = os.path.join(source_dir, STATUS_FILE)
     pidfile = os.path.join(source_dir, PID_FILE)
+    # Read before the status file goes, since that's what identifies it.
+    pid = pidfile_pid(source_dir)
     clear_if_gone(status_path, status_pid(status_path), stopped_pid)
-    clear_if_gone(pidfile, read_pid(pidfile), stopped_pid)
+    clear_if_gone(pidfile, pid, stopped_pid)
 
 
 # What --stop found, and therefore what it did about it.
@@ -1518,12 +1580,14 @@ def stop_watcher(source_dir, queue=True):
             # that isn't its own, and lets go.
             return STOP_ASKED
         return stop_server(source_dir, status)
-    if (not HAVE_SIGNALS and status is not None
-            and valid_pid(status.get("pid")) is not None
-            and not iso_past(status.get("expires"))):
-        # A run in flight that can't be signalled. Taking the slot stops
-        # it when we go on to watch; otherwise ask it by file.
-        if not queue or ask_by_file(source_dir, status):
+    if ((not HAVE_SIGNALS or foreign_pid(status)) and status is not None
+            and valid_pid(status.get("pid")) is not None):
+        # A run that can't be signalled. Taking the slot stops it when
+        # we go on to watch. Otherwise ask it by file, even if its lease
+        # has expired: after the computer wakes from sleep, a live run
+        # takes a while to renew it.
+        if (ask_by_file(source_dir, status) if queue
+                else not iso_past(status.get("expires"))):
             return STOP_SIGNALLED
         # Nobody answered: the run died without cleaning up, or handed
         # the session back just as we asked. The record now says which.
@@ -1555,6 +1619,9 @@ def stop_watcher(source_dir, queue=True):
     # carry on watching.
     if queue and status is not None and status.get("resumeAfter") is not None:
         session = status["sessionStarted"]
+        # Read before the pid leaves the status file, since that's what
+        # shows a pid from another sandbox.
+        leftover = pidfile_pid(source_dir)
         write_stop_request(stop_path, session)
         # Expire the lease rather than deleting the record: the record
         # is the only thing that lets the next run know the request is
@@ -1563,8 +1630,7 @@ def stop_watcher(source_dir, queue=True):
         write_status(status_path, session, None, 0, status["resumeAfter"])
         # The status file is the session's, but the pidfile is a run's,
         # and no run is here — so a leftover one is nobody's.
-        clear_if_gone(os.path.join(source_dir, PID_FILE),
-                      read_pid(os.path.join(source_dir, PID_FILE)), None)
+        clear_if_gone(os.path.join(source_dir, PID_FILE), leftover, None)
         clear_status_temps(source_dir)
         return STOP_QUEUED
     clear_watch_files(source_dir, pid)
@@ -1672,7 +1738,13 @@ class WatchSlot:
         status = read_status(self.status_path)
         return (status is not None
                 and status.get("sessionStarted") == self.session
-                and valid_pid(status.get("pid")) == os.getpid())
+                and self._our_pid(status))
+
+    @staticmethod
+    def _our_pid(status):
+        # Two sandboxes can easily give their watchers the same pid.
+        return (valid_pid(status.get("pid")) == os.getpid()
+                and not foreign_pid(status))
 
     def displaced(self):
         """Whether the status file names another run that took the slot.
@@ -1683,20 +1755,30 @@ class WatchSlot:
         status = read_status(self.status_path)
         if status is None:
             return False
-        pid = valid_pid(status.get("pid"))
         return (status["sessionStarted"] != self.session
-                or (pid is not None and pid != os.getpid()))
+                or (valid_pid(status.get("pid")) is not None
+                    and not self._our_pid(status)))
 
-    def beat(self):
-        """Push the lease out, from the poll loop."""
+    def claim(self):
+        """Publish this run, over whatever held the slot before."""
         write_status(self.status_path, self.session, os.getpid(),
                      LIVE_LEASE_SECONDS, self.resume_after)
+
+    def beat(self):
+        """Push the lease out, unless another run has taken the slot."""
+        if not self.displaced():
+            self.claim()
+
+    def _remove_pidfile(self):
+        # The pid alone doesn't show that the file is ours: a run that
+        # took the slot from another sandbox can have the same one.
+        if pidfile_pid(os.path.dirname(self.pidfile)) == os.getpid():
+            remove_quietly(self.pidfile)
 
     def hand_back(self, resume_after, lease_seconds=GAP_GRACE_SECONDS,
                   ended=False):
         """End this run, leaving the session for the next one."""
-        if read_pid(self.pidfile) == os.getpid():
-            remove_quietly(self.pidfile)
+        self._remove_pidfile()
         if self._still_ours():
             write_status(self.status_path, self.session, None,
                          lease_seconds, resume_after, ended=ended)
@@ -1715,16 +1797,16 @@ class WatchSlot:
 
     def release(self, *_args):
         """End the session: drop everything that stands for it."""
-        if read_pid(self.pidfile) == os.getpid():
-            remove_quietly(self.pidfile)
+        self._remove_pidfile()
         if self._still_ours():
             remove_quietly(self.status_path)
 
 
+SANDBOX_HINT = "If this command ran in a sandbox, it has to run outside it."
+
+
 def die_unwritable(problem, error):
-    die("Error: %s: %s\n"
-        "If this command ran in a sandbox, it has to run outside it."
-        % (problem, error))
+    die("Error: %s: %s\n%s" % (problem, error, SANDBOX_HINT))
 
 
 def claim_watch_slot(opts, source_dir):
@@ -1748,9 +1830,10 @@ def claim_watch_slot(opts, source_dir):
     previous = watcher_pid(source_dir)
     kill_pid(previous, TAKEOVER_SIGNAL)
     # `write_status` unlinks its own temp file when the write fails,
-    # but a run killed mid-write leaves one behind for good. We have
-    # just stopped whoever held the slot, so any that remain are
-    # nobody's.
+    # but a run killed mid-write leaves one behind for good. Any here
+    # are almost certainly nobody's: whoever held the slot has just been
+    # stopped, unless it couldn't be signalled. That one may still be
+    # running, but it writes only briefly every HEARTBEAT_SECONDS.
     clear_status_temps(source_dir)
     slot = WatchSlot(source_dir, session)
     if opts.loop:
@@ -1763,7 +1846,7 @@ def claim_watch_slot(opts, source_dir):
             handle.write("%d\n" % os.getpid())
     except OSError as error:
         die_unwritable("can't write to the capture directory", error)
-    slot.beat()
+    slot.claim()
 
     def terminate(signum, _frame):
         # SIGTERM is how a client ends a run that reached its time
@@ -1993,7 +2076,7 @@ def watch(opts, emitter, source_dir, log_path):
         requested = stop_request_session(stop_path) == slot.session
         remove_quietly(stop_path)
         if requested:
-            stopped("stop requested from the extension")
+            stopped("stop requested")
             return
 
     # Don't emit the current contents on poll-loop entry — only changes
@@ -2037,12 +2120,12 @@ def watch(opts, emitter, source_dir, log_path):
                 # The Capture page's Stop button, or a `--stop` that
                 # found this session between runs or can't signal.
                 remove_quietly(stop_path)
-                stopped("stop requested from the extension")
+                stopped("stop requested")
                 return
-            # Only where a new watcher can't signal us. Checked before
-            # clearing a leftover request, which could be aimed at the
-            # new watcher.
-            if not HAVE_SIGNALS and slot.displaced():
+            # A new watcher that can't signal us, on Windows or in
+            # another sandbox. Checked before clearing a leftover
+            # request, which could be aimed at the new watcher.
+            if slot.displaced():
                 stopped("replaced by a new watcher")
                 return
             if stop_target is not None:
@@ -2160,6 +2243,12 @@ def main(argv):
     if opts.list_unlinked:
         list_unlinked_files(source_dir, log_path)
         return
+
+    # A sandbox can hide the directory, along with its captures and any
+    # watch in it. With --watch, watching creates the directory or fails.
+    if not opts.watch and not os.path.isdir(source_dir):
+        die("Error: capture directory %s not found. No captures yet?\n%s"
+            % (source_dir, SANDBOX_HINT))
 
     if opts.stop:
         result = stop_watcher(source_dir, queue=not opts.watch)

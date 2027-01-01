@@ -32,8 +32,10 @@ mcp_config.json             # unused (see below)
 hooks.json                  # unused
 ```
 
-- Skills inside a plugin behave like standalone skills and surface as
-  `/<skill-name>` slash commands.
+- Skills inside a plugin behave like standalone skills. `agy` lists them
+  as `/<plugin>:<skill>` slash commands, such as
+  `/see-what-i-see:see-what-i-see-watch`. The short form, such as
+  `/see-what-i-see-stop`, works too.
 - `SKILL.md` frontmatter recognizes `name` (optional, defaults to the
   folder name) and `description` (required, used for relevance).
 - No `${...}` skill-directory substitution is documented, unlike Claude's
@@ -161,6 +163,26 @@ than the streaming `watch.sh` the generic and Claude bundles use:
   uses the same single-shot loop but parks the conversation on it.
 - The output is still one record per run, so the agent still drives the
   loop; the streaming path would buy nothing here.
+
+## The Auto mode sandbox
+
+`agy` (1.6.7) runs commands in a sandbox in Auto mode, its default.
+
+- **It hides `~/Downloads`**, which appears as an empty, read-only
+  directory. The scripts fail there, and the agent then runs them again
+  outside the sandbox. Antigravity may ask the user to approve that.
+- **Each run of the watch loop can ask for approval again**, which pauses
+  the loop until the user answers. Choosing to always allow the command,
+  for the conversation or permanently, lets the loop run unattended.
+- When the capture directory is missing, every script reports an error
+  that mentions a sandbox. The prompts tell the agent to respond to that
+  error by running the script again outside the sandbox.
+- **Each command has its own process numbers.** With a capture directory
+  that the sandbox can write to, watches run inside it, and are stopped
+  through files. See
+  [watch-protocol.md](watch-protocol.md#between-sandboxes).
+- To test the default behavior, use a capture directory under
+  `~/Downloads`. One in the workspace or `/tmp` isn't hidden.
 
 ## Capture files are read in place
 

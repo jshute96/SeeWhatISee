@@ -7,7 +7,7 @@ Scan or search the capture history saved by the SeeWhatISee Chrome extension.
 
 Unlike `see-what-i-see`, this doesn't need the user to have just clicked the extension, so you can use it on your own whenever an earlier capture would answer the question at hand.
 
-**If anything fails, just report it. Don't try to debug or find another solution.**
+**If anything fails, just report it. Don't try to debug or find another solution.** (One exception below for sandbox errors.)
 
 **Do not read the script.** Just run it, following the instructions below.
 
@@ -16,6 +16,8 @@ Unlike `see-what-i-see`, this doesn't need the user to have just clicked the ext
 ## Running it
 
 `./scripts/history.sh [FLAGS]` (relative to this skill's directory)
+
+If the error mentions a sandbox, run the script again outside the sandbox.
 
 [[history-usage.template.md]]
 

@@ -1011,7 +1011,7 @@ test.describe('SeeWhatISee.py --watch stop protocol', () => {
     // process ending is itself the end of the watch, so 0 misleads
     // nobody.
     expect(await waitForExit(watch.proc, 5_000)).toBe(0);
-    expect(watch.output()).toContain('stop requested from the extension');
+    expect(watch.output()).toContain('Stopping: stop requested');
 
     // Everything the protocol wrote is gone, so the Capture page sees
     // no watcher and the next one isn't stopped by a stale request.
@@ -1031,7 +1031,7 @@ test.describe('SeeWhatISee.py --watch stop protocol', () => {
 
     requestStop();
     expect(await waitForExit(watch.proc, 5_000)).toBe(3);
-    expect(watch.output()).toContain('stop requested from the extension');
+    expect(watch.output()).toContain('Stopping: stop requested');
     expect(readStatus()).toBeNull();
     expect(fs.existsSync(path.join(tmpDir, 'watch-stop.json'))).toBe(false);
   });
@@ -1333,7 +1333,7 @@ test.describe('SeeWhatISee.py --watch stop protocol', () => {
     const next = runWatch(['--catch-up-one', '--after', capture.timestamp,
                            '--directory', tmpDir]);
     expect(next.exitCode).toBe(3);
-    expect(next.stderr).toContain('stop requested from the extension');
+    expect(next.stderr).toContain('Stopping: stop requested');
     expect(readStatus()).toBeNull();
     expect(fs.existsSync(path.join(tmpDir, 'watch-stop.json'))).toBe(false);
   });
@@ -1909,5 +1909,138 @@ test.describe('without signals (as on Windows)', () => {
     const next = run('--watch', '--after', stamp);
     expect(next.exitCode).toBe(3);
     expect(status()).toBeNull();
+  });
+});
+
+// A sandbox such as Antigravity's gives each command its own pid
+// numbering, so two watchers can have the same pid. Faking both the
+// namespace and the pid exercises that on any platform.
+test.describe('in separate sandboxes', () => {
+  const IN_SANDBOX = [
+    '-c',
+    'import os, runpy, sys\n'
+    + 'script, namespace, pid = sys.argv[1:4]\n'
+    + 'os.getpid = lambda: int(pid)\n'
+    + 'scope = runpy.run_path(script)\n'
+    + 'main = scope["main"]\n'
+    + 'main.__globals__["PID_NAMESPACE"] = namespace\n'
+    + 'sys.exit(main(sys.argv[4:]))\n',
+    SCRIPT,
+  ];
+  let dir: string;
+  const running: ChildProcess[] = [];
+
+  const status = () => {
+    try {
+      return JSON.parse(fs.readFileSync(path.join(dir, '.watch-status.json'), 'utf8'));
+    } catch { return null; }
+  };
+  const run = (sandbox: string, pid: number, ...args: string[]) =>
+    runScript('python3', [...IN_SANDBOX, sandbox, String(pid), ...args, '--directory', dir]);
+  /** Start a watch in `sandbox`, and wait until it has published itself. */
+  async function watch(sandbox: string, pid: number, ...args: string[]) {
+    const proc = spawn(
+      'python3',
+      [...IN_SANDBOX, sandbox, String(pid), '--watch', ...args, '--directory', dir],
+      { stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+    running.push(proc);
+    let output = '';
+    proc.stdout!.on('data', (d: Buffer) => { output += d; });
+    proc.stderr!.on('data', (d: Buffer) => { output += d; });
+    await expect.poll(() => status()?.pidNamespace).toBe(sandbox);
+    return { proc, output: () => output };
+  }
+
+  test.beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swis-sandbox-'));
+  });
+  test.afterEach(() => {
+    for (const proc of running.splice(0)) proc.kill('SIGKILL');
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+  });
+
+  for (const [name, pid] of [['the same pid', 34], ['a different pid', 35]] as const) {
+    test(`--stop stops a watch that has ${name}`, async () => {
+      const { proc, output } = await watch('a', 34);
+      expect(run('b', pid, '--stop').stdout).toContain('Stopping existing watcher');
+      expect(await waitForExit(proc)).toBe(3);
+      expect(output()).toContain('Stopping: stop requested');
+      expect(fs.readdirSync(dir)).toEqual([]);
+    });
+
+    test(`a new watcher takes over from one that has ${name}`, async () => {
+      const first = await watch('a', 34);
+      const second = await watch('b', pid);
+      expect(await waitForExit(first.proc)).toBe(3);
+      expect(first.output()).toContain('Stopping: replaced by a new watcher');
+      // The outgoing watcher must leave the new one's files alone.
+      expect(status()?.pidNamespace).toBe('b');
+      expect(fs.readFileSync(path.join(dir, '.watch.pid'), 'utf8').trim()).toBe(String(pid));
+      expect(second.proc.exitCode).toBeNull();
+    });
+  }
+
+  test('a watch replaced by an MCP server removes its pidfile', async () => {
+    const { proc, output } = await watch('a', 34);
+    const server = {
+      sessionStarted: '2030-01-01T00:00:00.000Z', pid: 34, kind: 'server',
+      expires: '2030-01-01T00:10:00.000Z',
+    };
+    // Renamed into place, so that the watch never reads half a file.
+    const file = path.join(dir, '.watch-status.json');
+    fs.writeFileSync(`${file}.new`, JSON.stringify(server));
+    fs.renameSync(`${file}.new`, file);
+    expect(await waitForExit(proc)).toBe(3);
+    expect(output()).toContain('Stopping: replaced by a new watcher');
+    expect(status()).toEqual(server);
+    expect(fs.existsSync(path.join(dir, '.watch.pid'))).toBe(false);
+  });
+
+  test('--stop reports a capture directory that a sandbox hides', () => {
+    fs.rmSync(dir, { recursive: true });
+    const { exitCode, stdout, stderr } = run('a', 34, '--stop');
+    expect(exitCode).toBe(1);
+    expect(stdout).toBe('');
+    expect(stderr).toContain('not found');
+    expect(stderr).toContain('ran in a sandbox');
+  });
+
+  test('--stop asks a live watch whose lease has expired', async () => {
+    const { proc } = await watch('a', 34);
+    const file = path.join(dir, '.watch-status.json');
+    fs.writeFileSync(`${file}.new`,
+      JSON.stringify({ ...status(), expires: '2026-01-01T00:00:00.000Z' }));
+    fs.renameSync(`${file}.new`, file);
+    expect(run('b', 35, '--stop').stdout).toContain('Stopping existing watcher');
+    expect(await waitForExit(proc)).toBe(3);
+  });
+
+  test('a queued stop leaves no saved pid for a later one to signal', async () => {
+    fs.writeFileSync(path.join(dir, 'log.json'),
+      '{"timestamp":"2026-04-08T12:00:00.000Z","url":"http://x/"}\n');
+    const bystander = spawn('sleep', ['60']);
+    running.push(bystander);
+    const { proc } = await watch('a', bystander.pid!, '--loop');
+    await expect.poll(() => status()?.resumeAfter).toBeTruthy();
+    proc.kill('SIGKILL');
+    await waitForExit(proc);
+    for (let i = 0; i < 2; i++) {
+      expect(run('b', 34, '--stop').stdout).toContain('will stop when the agent next runs it');
+      expect(fs.existsSync(path.join(dir, '.watch.pid'))).toBe(false);
+    }
+    expect(bystander.exitCode ?? bystander.signalCode).toBeNull();
+  });
+
+  test('a saved pid that is running here too is never signalled', async () => {
+    const bystander = spawn('sleep', ['60']);
+    running.push(bystander);
+    const { proc } = await watch('a', bystander.pid!);
+    proc.kill('SIGKILL');
+    await waitForExit(proc);
+    // Nobody answers the request, so the leftover files are cleared.
+    expect(run('b', 34, '--stop').stdout).toContain('No watch to stop');
+    expect(fs.readdirSync(dir)).toEqual([]);
+    expect(bystander.exitCode ?? bystander.signalCode).toBeNull();
   });
 });

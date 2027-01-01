@@ -13,5 +13,5 @@ On Windows PowerShell, run scripts with Git Bash, not plain `bash`: `& "C:\Progr
 
 ## Steps
 
-1. Run `./scripts/stop.sh` (relative to this skill's directory).
+1. Run `./scripts/stop.sh` (relative to this skill's directory). If the error mentions a sandbox, run the script again outside the sandbox.
 2. Relay the script's output to the user. It says what it found and what it did.

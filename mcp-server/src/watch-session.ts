@@ -35,6 +35,12 @@ export type StopReason = 'requested' | 'replaced';
 export interface StatusRecord {
   sessionStarted: string;
   pid: number | null;
+  /**
+   * Which sandbox's numbering `pid` is from, as the script recorded it. Only
+   * passed through when rewriting a record: without it, the script would take
+   * the pid for one of its own and signal an unrelated process.
+   */
+  pidNamespace?: string;
   expires: string;
   resumeAfter?: string;
   kind?: string;
@@ -74,6 +80,7 @@ export function readStatus(dir: string): StatusRecord | null {
   return {
     sessionStarted: rec.sessionStarted,
     pid: typeof rec.pid === 'number' ? rec.pid : null,
+    pidNamespace: typeof rec.pidNamespace === 'string' ? rec.pidNamespace : undefined,
     expires: typeof rec.expires === 'string' ? rec.expires : '',
     resumeAfter: typeof rec.resumeAfter === 'string' ? rec.resumeAfter : undefined,
     kind: typeof rec.kind === 'string' ? rec.kind : undefined,
