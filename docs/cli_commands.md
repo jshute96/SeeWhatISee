@@ -1,7 +1,7 @@
 # CLI commands
 
 The extension writes captures to disk; agent CLIs (Claude Code, Gemini
-CLI, Google Antigravity) read them via slash commands. This doc covers:
+CLI, Google Antigravity, Codex) read them via slash commands. This doc covers:
 
 - what each command does,
 - how the clients' versions differ,
@@ -10,12 +10,14 @@ CLI, Google Antigravity) read them via slash commands. This doc covers:
 
 ## Commands at a glance
 
-| Command                      | Claude Code | Gemini CLI | Antigravity | One-shot or loop |
-|------------------------------|-------------|------------|-------------|------------------|
-| `/see-what-i-see`            | ✓           | ✓          | ✓           | one-shot         |
-| `/see-what-i-see-watch`      | ✓ (async background) | ✓ (foreground loop) | ✓ (backgrounded single-shot loop) | loop |
-| `/see-what-i-see-stop`       | ✓           | ✓          | ✓           | one-shot         |
-| `see-what-i-see-history`     | ✓           | ✓          | ✓           | one-shot         |
+| Command                      | Claude Code | Gemini CLI | Antigravity | Codex | One-shot or loop |
+|------------------------------|-------------|------------|-------------|-------|------------------|
+| `/see-what-i-see`            | ✓           | ✓          | ✓           | ✓     | one-shot         |
+| `/see-what-i-see-watch`      | ✓ (async background) | ✓ (foreground loop) | ✓ (backgrounded single-shot loop) | ✓ (async background) | loop |
+| `/see-what-i-see-stop`       | ✓           | ✓          | ✓           | ✓     | one-shot         |
+| `see-what-i-see-history`     | ✓           | ✓          | ✓           | ✓     | one-shot         |
+
+In Codex, skills start with `$` instead of `/`.
 
 `see-what-i-see-history` is written without a slash because it isn't a
 hand-invoked command in the way the others are — the agent reaches for
@@ -73,6 +75,11 @@ field on the record. See
 - Antigravity reads the referenced files at their real paths under
   `$DIR`, so no copy step is needed. See
   [antigravity-plugin.md](antigravity-plugin.md).
+
+### Codex
+
+- Runs `get-latest.sh` inside Codex's sandbox, which can read the files
+  in place. See [codex-plugin.md](codex-plugin.md).
 
 ## `/see-what-i-see-watch` — keep describing new captures
 
@@ -147,7 +154,7 @@ field on the record. See
   30-minute runs in a row with no captures or user messages).
   - Each restart adds to the session history and uses tokens, so an
     abandoned session shouldn't restart forever.
-  - The agent does the counting. The script has no idle limit.
+  - The agent does the counting. `watch.sh` passes no `--idle-minutes`.
   - The killed run leaves its place in `.watch-status.json`, so
     `/see-what-i-see-watch resume` can continue it later, starting with
     the captures taken since. Without `resume`, a new watch starts and
@@ -206,6 +213,20 @@ field on the record. See
 - The bundle ships no streaming `watch.sh`. Offering both made agents
   read the scripts to choose between them; see
   [antigravity-plugin.md](antigravity-plugin.md).
+
+### Codex (background watcher that messages the session)
+
+- Backed by `skills/release-codex/plugin/skills/see-what-i-see-watch/scripts/watch.sh`,
+  which runs
+  `SeeWhatISee.py --watch --loop --codex-queue --idle-minutes 120`.
+- It streams like Claude's watcher, but Codex doesn't notice output from
+  a background command. `--codex-queue` also sends each record with
+  `codex queue`, which wakes the session.
+- `--idle-minutes` ends the watch after 2 hours without captures. The
+  script sends the session a message, and the agent resumes the watch if
+  the user has been active.
+- It has to run outside Codex's sandbox. See
+  [codex-plugin.md](codex-plugin.md#the-watch-loop).
 
 ## Reading the capture history (`--all` / `--limit`)
 
@@ -512,6 +533,9 @@ skills/release-antigravity/           ← Antigravity plugin tree (mirrored into
   skills/see-what-i-see-watch/scripts/watch-once.sh       ← /see-what-i-see-watch    → SeeWhatISee.py --watch --catch-up-one
   skills/see-what-i-see-stop/scripts/stop.sh              ← /see-what-i-see-stop     → SeeWhatISee.py --stop
   skills/see-what-i-see-history/scripts/history.sh        ← see-what-i-see-history   → SeeWhatISee.py --history + the caller's history flags
+skills/release-codex/plugin/          ← Codex plugin tree (mirrored into ../SeeWhatISee-codex/plugin/)
+  Same as Claude's, except:
+  skills/see-what-i-see-watch/scripts/watch.sh            ← /see-what-i-see-watch    → SeeWhatISee.py --watch --loop --codex-queue --idle-minutes 120
 ```
 
 Each install tree is self-contained: each tree carries its own
@@ -580,16 +604,19 @@ wrappers.
 | `skills/release-antigravity/skills/see-what-i-see-stop/scripts/stop.sh`    | `--stop`                                        | `$DIR` (in place) | none (just stops the watcher) |
 | `skills/release-antigravity/skills/see-what-i-see-history/scripts/history.sh` | `--history`, then the caller's history flags; refuses a run with no count or filter | `$DIR` (in place) | one JSON record per match |
 
+Codex's wrappers are the same as Claude's, except that its `watch.sh`
+also passes `--codex-queue --idle-minutes 120`.
+
 Key differences come from the wrapper-supplied defaults:
 
-- **In-place vs copy.** Claude and Antigravity wrappers omit
+- **In-place vs copy.** Claude, Codex and Antigravity wrappers omit
   `--copy-to-dir`, so the unified script just rewrites paths in place.
   Gemini wrappers pass `--gemini --copy`, so it also copies
   referenced files into the workspace tmp dir (required by Gemini's
   sandbox).
-- **Loop vs single-emit.** Claude `watch.sh` passes `--loop`, so
-  the script stays alive and streams every new record as a
-  separate JSON line until stopped. Gemini `watch-and-copy.sh` and
+- **Loop vs single-emit.** The Claude and Codex `watch.sh` pass
+  `--loop`, so the script stays alive and streams every new record as
+  a separate JSON line until stopped. Gemini `watch-and-copy.sh` and
   Antigravity `watch-once.sh` pass `--catch-up-one` instead (mutually
   exclusive with `--loop`): each invocation emits at most one record
   and exits, so the agent loops externally.
@@ -597,7 +624,7 @@ Key differences come from the wrapper-supplied defaults:
   default; `--no-lockfiles` opts out), so a watch is always visible
   to the Capture page and stoppable while a process is actually
   running. What differs is how long that is:
-  Claude's `--loop` watcher holds it for the whole watch, a
+  a `--loop` watcher (Claude, Codex) holds it for the whole watch, a
   single-shot wrapper only for the iteration it is blocked in.
 - **Directory resolution.** The unified script supports
   `--directory` and a `.SeeWhatISee` config file
@@ -631,19 +658,19 @@ Sources all live in `skills/`:
 | `wrappers/<name>.sh` | the wrapper of that name, in each bundle that uses it |
 | `SeeWhatISee.py` | every bundle's copy of the backend |
 
-- `<client>` is `claude`, `gemini`, `generic`, `antigravity` or
+- `<client>` is `claude`, `gemini`, `generic`, `antigravity`, `codex` or
   `mcp-server`; `<skill>` is `see`, `watch`, `stop` or `history`.
   Gemini also has `xtract`, an alias of `see`.
 - A source can feed several targets. Antigravity's `see` and `history`
   come from `generic.see.md` / `generic.history.md`, and most wrappers
   are shared outright — only Gemini's copying wrappers (`*.gemini.sh`)
-  go to a single bundle.
+  and Codex's watch wrapper (`watch.codex.sh`) go to a single bundle.
 - The `PAIRS` table at the top of `skills/generate-skills.py` is the
   authoritative source-to-target map.
 
 ### Shared blocks
 
-Blocks common to every client live as their own files and are inlined
+Blocks used by multiple templates live as their own files and are inlined
 into each top-level template via `[[filename]]` placeholders, which
 keeps them identical across all generated files:
 
@@ -652,6 +679,9 @@ keeps them identical across all generated files:
 - `history-usage.template.md` — the history flags, and the list /
   narrow / act phases. Used by the history skills only, but by all of
   them.
+- `codex-script.template.md` / `codex-escalate.template.md` — how to run
+  a script in Codex, and how to run it outside the sandbox. Used by the
+  Codex skills only.
 
 Placeholders are expanded recursively, and a missing one is a hard
 error. The wrapper scripts and `SeeWhatISee.py` are copied byte-for-byte
@@ -665,14 +695,15 @@ Platform-specific differences live in the top-level templates:
 - Claude `watch.md` uses the `Monitor` tool + `--loop` (one
   notification per capture) + takeover of the watch slot;
   Gemini's is a blocking single-shot loop + `--after` re-run;
-  Antigravity's is the same single-shot loop, backgrounded.
+  Antigravity's is the same single-shot loop, backgrounded; Codex's
+  starts a watcher that sends each capture as a message.
 - Claude `see.md` calls `get-latest.sh`; Gemini `see.md` uses
   `copy-last-snapshot.sh` via `!{...}`.
 - Every `history.md` calls `history.sh`, but only Gemini's tells the
   agent about `--copy` (see [The `--copy` flag
   (Gemini only)](#the---copy-flag-gemini-only)).
-- The Gemini and Antigravity templates carry an explicit "do not read
-  the script" line; agents on those clients otherwise open and study
+- The Gemini, Antigravity, Codex and generic templates carry an
+  explicit "do not read the script" line; agents on those clients otherwise open and study
   the wrappers before running them, at a large cost per invocation.
 
 ### Running the generator

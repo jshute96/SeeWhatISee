@@ -83,12 +83,19 @@ bundle dir is generated from them, except the bundle's own manifest.
 | `skills/antigravity.watch.md` | Antigravity's `see-what-i-see-watch` — single-shot loop, each run backgrounded |
 | `skills/antigravity.stop.md` | Antigravity's `see-what-i-see-stop` |
 | `skills/README.md` | Orientation for this directory — what each subdir is, the file-name patterns, and the generate/publish commands |
+| `skills/codex.see.md` | Codex's `see-what-i-see` |
+| `skills/codex.watch.md` | Codex's `see-what-i-see-watch` — background watcher that messages the session |
+| `skills/codex.stop.md` | Codex's `see-what-i-see-stop` |
+| `skills/codex.history.md` | Codex's `see-what-i-see-history` |
+| `skills/codex-script.template.md` | Shared block on running a script in Codex: absolute path, and judging by exit code |
+| `skills/codex-escalate.template.md` | Shared block on running a script outside Codex's sandbox |
 | `skills/diff-skills-templates.sh` | Dev helper — opens `meld` on the see/watch/stop/history template pairs for two named clients |
 | `skills/diff-claude-gemini.sh` | Dev helper — shorthand for `diff-skills-templates.sh claude gemini` |
 | `skills/copy-release.sh` | Mirrors `skills/release-<client>/` entry-for-entry onto `../SeeWhatISee-<client>/` (subdirs rsync --delete; top-level files copy without --delete; bails if release repo missing) |
 | `skills/copy-claude-plugin-release.sh` | Wrapper — `copy-release.sh claude` |
 | `skills/copy-gemini-extension-release.sh` | Wrapper — `copy-release.sh gemini` |
 | `skills/copy-antigravity-plugin-release.sh` | Wrapper — `copy-release.sh antigravity` |
+| `skills/copy-codex-plugin-release.sh` | Wrapper — `copy-release.sh codex` |
 
 ## Shared Wrapper Scripts (`skills/wrappers/`)
 
@@ -103,6 +110,7 @@ because they pass `--gemini` and `--copy`.
 | `skills/wrappers/get-latest.sh` | Runs `SeeWhatISee.py --get-latest` |
 | `skills/wrappers/stop.sh` | Runs `SeeWhatISee.py --stop` |
 | `skills/wrappers/watch.sh` | Runs `SeeWhatISee.py --watch --loop` — streaming watcher |
+| `skills/wrappers/watch.codex.sh` | Runs `SeeWhatISee.py --watch --loop --codex-queue --idle-minutes 120` — streaming watcher that messages the Codex session |
 | `skills/wrappers/watch-once.sh` | Runs `SeeWhatISee.py --watch --catch-up-one` — one record per run |
 | `skills/wrappers/history.sh` | Forwards history flags to `SeeWhatISee.py`; refuses a run with no count or filter |
 | `skills/wrappers/copy-last-snapshot.gemini.sh` | Runs `SeeWhatISee.py --gemini --get-latest --copy` — copies files to where Gemini can read them |
@@ -122,7 +130,8 @@ entry-for-entry onto the release-repo root by
 | `skills/release-claude/` | `SeeWhatISee-claude` | `plugin/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json` |
 | `skills/release-gemini/` | `SeeWhatISee-gemini` | `gemini-extension.json` |
 | `skills/release-antigravity/` | `SeeWhatISee-antigravity` | `plugin.json` |
-| `skills/generic-skills/` | none — reference-only, not released | — |
+| `skills/release-codex/` | `SeeWhatISee-codex` | `plugin/plugin.json`, `.agents/plugins/marketplace.json` |
+| `skills/generic-skills/` | none — installed from this repo with `npx skills` | — |
 
 The hand-written files each image carries alongside its skill bundle:
 
@@ -440,6 +449,7 @@ Own `package.json` (pnpm workspace), bundled to a single
 | `ask-widget.md` | In-page status / recovery widget — UI, theming, per-item orchestration, cross-world bridge, storage record, retry / cancel-and-replace |
 | `ask-live-tests.md` | Manual live e2e suite — CDP-attach pattern, setup, design principles (token economy, library-only injection), troubleshooting, adding a provider |
 | `antigravity-plugin.md` | Notes on the Google Antigravity plugin (manifest, install paths, pinned single-shot watch loop, release-repo mirror) |
+| `codex-plugin.md` | Notes on the Codex plugin (packaging, `codex queue` watch loop, sandbox) |
 | `claude-plugin.md` | Notes on the Claude Code plugin (marketplace/plugin manifests, install flow, `${CLAUDE_SKILL_DIR}` script references, local-dev shim) |
 | `cli_commands.md` | Per-client command inventory, their backing wrapper scripts, and the unified `SeeWhatISee.py` backend |
 | `watch-protocol.md` | The files, signals and session rules behind showing / stopping a watch script |

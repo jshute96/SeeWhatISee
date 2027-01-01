@@ -19,7 +19,8 @@ into peer repositories per target. e.g. `SeeWhatISee-claude`.
 | `release-claude/` | Complete image of the Claude Code plugin marketplace repo | [SeeWhatISee-claude](https://github.com/jshute96/SeeWhatISee-claude) |
 | `release-gemini/` | Complete image of the Gemini CLI extension repo | [SeeWhatISee-gemini](https://github.com/jshute96/SeeWhatISee-gemini) |
 | `release-antigravity/` | Complete image of the Google Antigravity plugin repo | [SeeWhatISee-antigravity](https://github.com/jshute96/SeeWhatISee-antigravity) |
-| `generic-skills/` | Client-agnostic skill set — reference only | — |
+| `release-codex/` | Complete image of the Codex plugin marketplace repo | [SeeWhatISee-codex](https://github.com/jshute96/SeeWhatISee-codex) |
+| `generic-skills/` | Client-agnostic skill set — not in a release repo, but `npx skills` can install it from here | — |
 | `mcp/` | Skills that drive the MCP server; also the bodies of the prompts the server serves | — |
 | `wrappers/` | Canonical wrapper scripts, copied verbatim into every bundle | — |
 
@@ -31,9 +32,9 @@ with the copy scripts below; never edit a release repo directly.
 
 | Pattern | What it is |
 |---------|------------|
-| `<client>.<skill>.md` | A skill's prompt for one client — `<client>` is `claude`, `gemini`, `generic`, `antigravity` or `mcp-server`; `<skill>` is `see`, `watch`, `stop`, `history` (plus Gemini's `xtract` alias) |
+| `<client>.<skill>.md` | A skill's prompt for one client — `<client>` is `claude`, `gemini`, `generic`, `antigravity`, `codex` or `mcp-server`; `<skill>` is `see`, `watch`, `stop`, `history` (plus Gemini's `xtract` alias) |
 | `*.template.md` | A shared fragment pulled into prompts via a `[[filename]]` placeholder |
-| `wrappers/*.sh` | The per-skill shell wrapper for one action; a `.gemini.` in the name means only Gemini uses it |
+| `wrappers/*.sh` | The per-skill shell wrapper for one action; a `.gemini.` or `.codex.` in the name means only that client uses it |
 | `SeeWhatISee.py` | The one Python backend behind every wrapper, copied verbatim into each bundle |
 | `copy-*-release.sh` | Publish one release image to its release repo (thin wrappers over `copy-release.sh`) |
 | `diff-*.sh` | Dev helpers — open `meld` on two clients' template pairs to compare them |
@@ -53,5 +54,6 @@ it.
 
 See [`docs/cli_commands.md`](../docs/cli_commands.md) for how the skills
 themselves work, and [`docs/claude-plugin.md`](../docs/claude-plugin.md)
-/ [`docs/antigravity-plugin.md`](../docs/antigravity-plugin.md) for the
+/ [`docs/antigravity-plugin.md`](../docs/antigravity-plugin.md)
+/ [`docs/codex-plugin.md`](../docs/codex-plugin.md) for the
 per-client packaging details.

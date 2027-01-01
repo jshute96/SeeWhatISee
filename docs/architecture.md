@@ -450,7 +450,7 @@ The scripts:
   (`--get-latest`, `--all` / `--limit N`, `--watch`, `--stop`) are
   combinable, plus a standalone `--list-unlinked-files`; options
   (`--directory`, `--copy-to-dir`, `--no-lockfiles`, `--loop`, `--after`, `--resume`,
-  `--catch-up-one`,
+  `--catch-up-one`, `--codex-queue`, `--idle-minutes`,
   `--print_selection`, and `--search` / `--filter_site` /
   `--filter_time` for the history listing) tune behavior.
   Handles directory resolution (config file / `--directory` /

@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 const SKILLS = fileURLToPath(new URL('../../skills/', import.meta.url));
 const CLAUDE = path.join(SKILLS, 'release-claude/plugin/skills');
 const GEMINI = path.join(SKILLS, 'release-gemini/skills');
+const CODEX = path.join(SKILLS, 'release-codex/plugin/skills');
 const WINDOWS = process.platform === 'win32';
 
 // Plain `bash` on Windows can be the WSL one.
@@ -67,7 +68,7 @@ const RECORDS = [
 ];
 
 for (const shell of WINDOWS ? [bash, powershell] : [bash]) {
-  const withDir = (name, body) => test(`${shell.name}: ${name}`, async () => {
+  const withDir = (name, body, skip = false) => test(`${shell.name}: ${name}`, { skip }, async () => {
     // A space in the path, as in many Windows user names.
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'swis wrappers-'));
     const dir = path.join(root, 'captures');
@@ -132,5 +133,134 @@ for (const shell of WINDOWS ? [bash, powershell] : [bash]) {
     assert.match(r.stdout + r.stderr, /Stopping: stop requested/);
     assert.equal(r.exitCode, 0);
     assert.equal(fs.existsSync(status), false);
+  });
+
+  // The fake `codex` is a shell script, which Python can't start on Windows.
+  const skip = WINDOWS && 'needs an executable shell script';
+
+  /** Put a fake `codex` on PATH that logs its arguments, one run per line. */
+  const fakeCodex = (root, body = '') => {
+    const bin = path.join(root, 'bin');
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'codex'), `#!/usr/bin/env python3
+import json, os, sys
+with open(os.path.join(${JSON.stringify(root)}, 'calls'), 'a') as f:
+    f.write(json.dumps(sys.argv[1:]) + '\\n')
+${body}
+`, { mode: 0o755 });
+    return {
+      env: { PATH: `${bin}:${process.env.PATH}`, CODEX_THREAD_ID: 'thread-1' },
+      calls: () => fs.readFileSync(path.join(root, 'calls'), 'utf8')
+        .trim().split('\n').map((line) => JSON.parse(line)),
+    };
+  };
+  const codexWatch = path.join(CODEX, 'see-what-i-see-watch/scripts/watch');
+  const after = ['--after', RECORDS[0].timestamp];
+
+  withDir('Codex watch sends captures to its session', async (dir, root) => {
+    const codex = fakeCodex(root);
+    const watch = start(shell, codexWatch, ['--directory', dir, ...after], codex.env);
+    const deadline = Date.now() + 20_000;
+    const queued = () => fs.existsSync(path.join(root, 'calls')) && codex.calls().length > 1;
+    while (!queued() && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    await run(shell, path.join(CODEX, 'see-what-i-see-stop/scripts/stop'), ['--directory', dir]);
+    assert.equal((await watch.done).exitCode, 0);
+
+    const [help, sent, ...more] = codex.calls();
+    assert.deepEqual(help, ['queue', '--help']);
+    assert.deepEqual(more, []);
+    assert.deepEqual(sent.slice(0, 4), ['queue', '--thread', 'thread-1', '--message']);
+    const record = JSON.parse(sent[4].split('\n').at(-1));
+    assert.equal(record.title, RECORDS[1].title);
+    assert.equal(record.screenshot.filename, path.join(dir, 'shot.png'));
+  }, skip);
+
+  withDir('Codex watch reports a capture it could not send', async (dir, root) => {
+    const codex = fakeCodex(root, "if '--help' not in sys.argv: sys.exit('no such thread')");
+    const r = await run(shell, codexWatch, ['--directory', dir, ...after], codex.env);
+    assert.match(r.stderr, /could not send the capture to Codex: no such thread/);
+    assert.equal(r.exitCode, 1);
+    assert.equal(codex.calls().length, 4);
+  }, skip);
+
+  withDir('Codex watch resumes at the capture it could not send', async (dir, root) => {
+    const more = ['Third', 'Fourth'].map((title, i) => (
+      { timestamp: `2026-04-0${i + 3}T12:00:00.000Z`, title }));
+    fs.appendFileSync(path.join(dir, 'log.json'),
+      more.map((r) => `${JSON.stringify(r)}\n`).join(''));
+    // Sending fails for the third capture until the file `fixed` exists.
+    const codex = fakeCodex(root,
+      "if 'Third' in sys.argv[-1] and not os.path.exists(os.path.join("
+      + `${JSON.stringify(root)}, 'fixed')): sys.exit('no such thread')`);
+    const failed = await run(shell, codexWatch, ['--directory', dir, ...after], codex.env);
+    assert.equal(failed.exitCode, 1);
+
+    // Nothing is running, so a stop mustn't cancel the resume.
+    const stop = await run(shell, path.join(CODEX, 'see-what-i-see-stop/scripts/stop'),
+      ['--directory', dir]);
+    assert.match(stop.stdout, /No watch to stop/);
+
+    fs.writeFileSync(path.join(root, 'fixed'), '');
+    const resumed = await run(shell, codexWatch,
+      ['--directory', dir, '--resume', '--idle-minutes', '0.02'], codex.env);
+    assert.equal(resumed.exitCode, 0);
+    assert.deepEqual(resumed.stdout.trim().split('\n').map((line) => JSON.parse(line).title),
+      ['Third', 'Fourth']);
+  }, skip);
+
+  withDir('Codex watch stops at its idle limit, and can resume', async (dir, root) => {
+    const codex = fakeCodex(root);
+    // Overrides the wrapper's own limit. About 1 second.
+    const idle = ['--directory', dir, '--idle-minutes', '0.02'];
+    const r = await run(shell, codexWatch, idle, codex.env);
+    assert.match(r.stderr, /Stopping: no captures for 0.02 minutes/);
+    assert.equal(r.stdout, '');
+    assert.equal(r.exitCode, 0);
+    assert.equal(codex.calls().length, 2);
+    assert.match(codex.calls()[1][4], /^SeeWhatISee watch reached its idle limit/);
+
+    const stop = await run(shell, path.join(CODEX, 'see-what-i-see-stop/scripts/stop'),
+      ['--directory', dir]);
+    assert.match(stop.stdout, /No watch to stop/);
+
+    const missed = { timestamp: '2026-04-03T12:00:00.000Z', title: 'Missed' };
+    fs.appendFileSync(path.join(dir, 'log.json'), `${JSON.stringify(missed)}\n`);
+    const resumed = await run(shell, codexWatch, [...idle, '--resume'], codex.env);
+    assert.equal(JSON.parse(resumed.stdout).title, 'Missed');
+    assert.equal(resumed.exitCode, 0);
+  }, skip);
+
+  withDir('Codex watch fails at once without `codex queue`', async (dir, root) => {
+    const codex = fakeCodex(root, "sys.exit('unrecognized subcommand')");
+    const r = await run(shell, codexWatch, ['--directory', dir], codex.env);
+    assert.match(r.stderr, /Update Codex/);
+    assert.equal(r.exitCode, 1);
+  }, skip);
+
+  // Root can write to a read-only directory.
+  const noReadOnly = WINDOWS || process.getuid() === 0;
+  for (const [name, problem] of [
+    ['captures', /can't write to the capture directory: .*\n.*sandbox/],
+    ['captures/new', /cannot create watch directory: .*\n.*sandbox/],
+  ]) {
+    withDir(`watch explains that it can't write to ${name}`, async (dir, root) => {
+      fs.chmodSync(dir, 0o555);
+      try {
+        const r = await run(shell, path.join(CLAUDE, 'see-what-i-see-watch/scripts/watch'),
+          ['--directory', path.join(root, name)]);
+        assert.match(r.stderr, problem);
+        assert.equal(r.exitCode, 1);
+      } finally {
+        fs.chmodSync(dir, 0o755);
+      }
+    }, noReadOnly && 'needs a read-only directory');
+  }
+
+  withDir('Codex watch fails outside Codex', async (dir) => {
+    const r = await run(shell, codexWatch, ['--directory', dir], { CODEX_THREAD_ID: '' });
+    assert.match(r.stderr, /CODEX_THREAD_ID is not set/);
+    assert.equal(r.exitCode, 1);
   });
 }

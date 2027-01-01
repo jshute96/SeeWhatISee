@@ -7,8 +7,8 @@ MCP-aware client can call.
 
 ## Why
 
-- **Reach beyond the bundled clients** — Claude Code, Antigravity and
-  Gemini CLI. Claude Desktop, Cursor, Zed, Continue and other MCP
+- **Reach beyond the bundled clients** — Claude Code, Codex,
+  Antigravity and Gemini CLI. Claude Desktop, Cursor, Zed, Continue and other MCP
   clients can use SeeWhatISee without each one needing its own per-tool
   skill wrapper.
 - **Structured I/O.** Typed tool schemas instead of stdout-line parsing

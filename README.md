@@ -8,7 +8,7 @@ or add a prompt, and ship it to a web chatbot, a CLI agent, or other
 tools using the MCP server.
 
 - **Web targets** — *Claude*, *ChatGPT*, *Gemini*, *Google*.
-- **Agent targets** — *Claude Code*, *Google Antigravity* and
+- **Agent targets** — *Claude Code*, *Codex*, *Google Antigravity* and
   *Gemini CLI*, via bundled `/see-what-i-see` skills that read captures
   saved to `~/Downloads/SeeWhatISee/`.
 - **MCP targets** (*Experimental*) — Claude Desktop, Cursor, Zed, Continue, etc.
@@ -183,11 +183,12 @@ They need Python 3, and on Windows,
 
 Install them for
 [Claude Code](#claude-code-plugin),
+[Codex](#codex-plugin),
 [Google Antigravity](#antigravity-plugin) or
-[Gemini CLI](#gemini-cli-extension). For other tools, start from the
-[generic skills](#generic-skills-for-other-tools) below.
+[Gemini CLI](#gemini-cli-extension). For other agents, install the
+[generic skills](#skills-for-other-coding-agents).
 
-Every agent gets the same commands:
+Every agent gets the same commands. In Codex, they start with `$` instead of `/`.
 
 - `/see-what-i-see` — read the latest capture and describe it
 - `/see-what-i-see-watch` — watch for new captures in the background, and look at each one as it appears
@@ -208,26 +209,30 @@ directory: starting a new one takes over from the old one.
 
 #### Per-agent differences
 
-- **Claude Code** stops watching after 2 hours with no captures or messages.
-  You can ask it to resume, or use `/see-what-i-see-watch resume`, to pick up
-  any captures taken since it stopped. (You can ask for a different idle limit.)
+- **Claude Code** and **Codex** stop watching after 2 hours with no captures or
+  messages. You can ask the agent to resume the watch to pick up any captures
+  taken since it stopped. In Claude Code, you can also use
+  `/see-what-i-see-watch resume`. (You can ask for a different idle limit.)
+- **Codex** can keep watching after you close it, until you stop the watch or
+  it reaches the idle limit.
 - **Gemini CLI** can't run scripts in the background, so watching
   runs in the foreground.  Stop it by pressing *Escape*. Gemini also has a
   `/see-what-i-see-xtract` alias for `/see-what-i-see`. Gemini shows
   auto-completes in reverse alphabetical order, so this name surfaces first.
-- Claude Code and Antigravity read capture files in place. Gemini copies
+- Claude Code, Codex and Antigravity read capture files in place. Gemini copies
   them to a tmp directory first, to avoid permission issues reading
   files outside the workspace.
 
 #### Generic skills for other tools
 
-For other agentic tools that run skills, a client-agnostic set lives under [`skills/generic-skills/`](skills/generic-skills/). They're a hybrid of the per-client skills above that try to work generically for multiple tools.
+For other agentic tools that run skills, a client-agnostic set lives under [`skills/generic-skills/`](skills/generic-skills/). They're a hybrid of the per-client skills above that try to work generically for multiple tools. To install them, see
+[Skills for other coding agents](#skills-for-other-coding-agents).
 
 These can be customized to make skills optimized for other tools.
 
 ### MCP server (*Experimental*)
 
-The MCP server [`@see-what-i-see/mcp-server`](https://www.npmjs.com/package/@see-what-i-see/mcp-server) exposes the same operations as the skills above, so they work in any MCP-aware client (Claude Desktop, Cursor, Zed, Continue, etc.) — not just Claude Code, Antigravity and Gemini CLI.
+The MCP server [`@see-what-i-see/mcp-server`](https://www.npmjs.com/package/@see-what-i-see/mcp-server) exposes the same operations as the skills above, so they work in any MCP-aware client (Claude Desktop, Cursor, Zed, Continue, etc.) — not just Claude Code, Codex, Antigravity and Gemini CLI.
 
 Prompts:
 
@@ -281,6 +286,26 @@ Add this to `$HOME/.claude/settings.json` to avoid those prompts.
   }
 }
 ```
+
+### Codex plugin
+
+Add the marketplace and install the plugin:
+
+```bash
+codex plugin marketplace add jshute96/SeeWhatISee-codex
+codex plugin add see-what-i-see@see-what-i-see-marketplace
+```
+
+This installs the released version from the
+[SeeWhatISee-codex](https://github.com/jshute96/SeeWhatISee-codex) GitHub repository.
+
+Then start a new Codex session. Codex skills start with `$`, like `/` in Claude
+Code. Type `$see` to list these skills, and pick one.
+
+- Starting or stopping a watch runs a script outside Codex's sandbox, so Codex
+  may ask you to approve it.
+- To update, use `codex plugin marketplace upgrade see-what-i-see-marketplace`.
+- To uninstall, use `codex plugin remove see-what-i-see@see-what-i-see-marketplace`.
 
 ### Antigravity plugin
 
@@ -356,12 +381,30 @@ See the [npm page](https://www.npmjs.com/package/@see-what-i-see/mcp-server) for
 
 ### Skills for other coding agents
 
-The release has skill plugins for Claude Code, Antigravity and Gemini
-CLI so far. These skills and scripts may work for other coding agents too.
+For other agents, such as Cursor or OpenCode, install the
+[generic skills](#generic-skills-for-other-tools) with
+[`npx skills`](https://github.com/vercel-labs/skills), a tool that installs
+skills into many coding agents. It needs [Node.js](https://nodejs.org/).
 
-- Claude Code — [SeeWhatISee-claude](https://github.com/jshute96/SeeWhatISee-claude), under `plugin/skills/`.
-- Antigravity — [SeeWhatISee-antigravity](https://github.com/jshute96/SeeWhatISee-antigravity), under `skills/`.
-- Gemini CLI — [SeeWhatISee-gemini](https://github.com/jshute96/SeeWhatISee-gemini), under `skills/`.
+```bash
+npx skills add https://github.com/jshute96/SeeWhatISee/tree/main/skills/generic-skills -g
+```
+
+- It asks which agents to install for. To choose them in the command instead, add
+  `-a`, such as `-a cursor -a opencode`.
+- Install all the skills, since they share scripts.
+- Without `-g`, the skills are installed only for the current directory.
+- To update, use `npx skills update -g`. To uninstall, use `npx skills remove -g`.
+- For Claude Code, Codex, Antigravity and Gemini CLI, use the plugins above
+  instead. Their watch skills are customized for those agents.
+
+Some of the agent-specific skills may also work better than the generic skills in
+other coding agents with similar features. You could try using the skill
+directories from one of these instead:
+[SeeWhatISee-claude](https://github.com/jshute96/SeeWhatISee-claude/tree/main/plugin/skills),
+[SeeWhatISee-codex](https://github.com/jshute96/SeeWhatISee-codex/tree/main/plugin/skills),
+[SeeWhatISee-antigravity](https://github.com/jshute96/SeeWhatISee-antigravity/tree/main/skills),
+[SeeWhatISee-gemini](https://github.com/jshute96/SeeWhatISee-gemini/tree/main/skills).
 
 See [Developing skills](#developing-skills) below for more details.
 
@@ -508,7 +551,7 @@ Users still need to run `/plugin marketplace update` followed by `/plugin` to pi
 
 Release new versions to users by running `skills/copy-claude-plugin-release.sh`, which mirrors `skills/release-claude/` — the plugin, the marketplace catalog, and the release repo's README and other files — into the sibling [SeeWhatISee-claude](https://github.com/jshute96/SeeWhatISee-claude) release repo. Commit and push that repo to publish.
 
-The other clients have the equivalent scripts: `skills/copy-antigravity-plugin-release.sh` for [SeeWhatISee-antigravity](https://github.com/jshute96/SeeWhatISee-antigravity), and `skills/copy-gemini-extension-release.sh` for [SeeWhatISee-gemini](https://github.com/jshute96/SeeWhatISee-gemini).
+The other clients have the equivalent scripts: `skills/copy-antigravity-plugin-release.sh` for [SeeWhatISee-antigravity](https://github.com/jshute96/SeeWhatISee-antigravity), `skills/copy-codex-plugin-release.sh` for [SeeWhatISee-codex](https://github.com/jshute96/SeeWhatISee-codex), and `skills/copy-gemini-extension-release.sh` for [SeeWhatISee-gemini](https://github.com/jshute96/SeeWhatISee-gemini).
 
 ### Running the Claude plugin locally
 
@@ -641,6 +684,7 @@ GitHub UI.
   - `skills/release-claude/` → [SeeWhatISee-claude](https://github.com/jshute96/SeeWhatISee-claude)
   - `skills/release-gemini/` → [SeeWhatISee-gemini](https://github.com/jshute96/SeeWhatISee-gemini)
   - `skills/release-antigravity/` → [SeeWhatISee-antigravity](https://github.com/jshute96/SeeWhatISee-antigravity)
+  - `skills/release-codex/` → [SeeWhatISee-codex](https://github.com/jshute96/SeeWhatISee-codex)
 - `mcp-server/` — standalone TS MCP server (pnpm workspace) that exposes
   captures over the Model Context Protocol; bundled to a single
   `dist/seewhatisee-mcp.js` for distribution

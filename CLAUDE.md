@@ -63,12 +63,13 @@ onto the root of `../SeeWhatISee-<client>`:
 | `skills/release-claude/` | `../SeeWhatISee-claude` | Claude Code plugin marketplace |
 | `skills/release-gemini/` | `../SeeWhatISee-gemini` | Gemini CLI extension |
 | `skills/release-antigravity/` | `../SeeWhatISee-antigravity` | Google Antigravity plugin (see `docs/antigravity-plugin.md`) |
+| `skills/release-codex/` | `../SeeWhatISee-codex` | Codex plugin marketplace (see `docs/codex-plugin.md`) |
 
 - The image is the **source of truth for everything in the release
   repo** — not just the skill bundle but `README.md`, `LICENSE`,
   `.gitignore`, `AGENTS.md` and so on. Edit them here.
 - Never edit a release repo directly: the next mirror overwrites it.
-- Keeping the images side by side is deliberate — it makes the three
+- Keeping the images side by side is deliberate — it makes the
   READMEs and skill sets comparable, and lets one change be applied
   across all of them in one pass.
 
@@ -77,8 +78,8 @@ Publish with the rsync mirror scripts:
 - `skills/copy-release.sh <client>` — the shared implementation.
 - `skills/copy-claude-plugin-release.sh`,
   `skills/copy-gemini-extension-release.sh`,
-  `skills/copy-antigravity-plugin-release.sh` — one-word wrappers
-  around it.
+  `skills/copy-antigravity-plugin-release.sh`,
+  `skills/copy-codex-plugin-release.sh` — one-word wrappers around it.
 
 - They bail if the release repo isn't cloned next to this one.
 - Subdirectories are mirrored with `--delete`; top-level files are
@@ -97,7 +98,7 @@ manifest. Every SKILL.md, wrapper script and `SeeWhatISee.py` there is
 Edit the source in `skills/` instead, then re-run the generator:
 
 - `skills/<client>.<skill>.md` — a skill's prompt.
-  - `<client>`: `claude`, `gemini`, `generic`, `antigravity`, `mcp-server`
+  - `<client>`: `claude`, `gemini`, `generic`, `antigravity`, `codex`, `mcp-server`
   - `<skill>`: `see`, `watch`, `stop`, `history`
 - `skills/wrappers/<name>.sh` — a wrapper script.
 - `skills/SeeWhatISee.py` — the Python backend behind every wrapper.

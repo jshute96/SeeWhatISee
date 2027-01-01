@@ -60,9 +60,9 @@ PAIRS = [
     ("mcp-server.watch.md", "skills/mcp/see-what-i-see-watch/SKILL.md"),
     ("mcp-server.stop.md",  "skills/mcp/see-what-i-see-stop/SKILL.md"),
     # Generic skills: a client-agnostic hybrid of the Claude and Gemini
-    # sets, with the client-specific workarounds removed. Reference-only
-    # (the README points users at them to copy/adapt); not mirrored to a
-    # release repo. The wrapper scripts are committed directly; only the
+    # sets, with the client-specific workarounds removed. Not mirrored to
+    # a release repo; the README has users install them from this one with
+    # `npx skills`. The wrapper scripts are committed directly; only the
     # SeeWhatISee.py backend is propagated verbatim like the other bundles.
     ("generic.see.md",   "skills/generic-skills/see-what-i-see/SKILL.md"),
     ("generic.watch.md", "skills/generic-skills/see-what-i-see-watch/SKILL.md"),
@@ -117,6 +117,18 @@ PAIRS = [
     ("wrappers/history.gemini.sh",            "skills/release-gemini/skills/see-what-i-see-history/scripts/history.sh",           "verbatim"),
     ("wrappers/xtract-copy-last-snapshot.gemini.sh",
                                               "skills/release-gemini/skills/see-what-i-see-xtract/scripts/copy-last-snapshot.sh", "verbatim"),
+    # Codex plugin. Its watch wrapper sends captures to the session with
+    # `codex queue`, and its prompts cover Codex's sandbox.
+    ("codex.see.md",     "skills/release-codex/plugin/skills/see-what-i-see/SKILL.md"),
+    ("codex.watch.md",   "skills/release-codex/plugin/skills/see-what-i-see-watch/SKILL.md"),
+    ("codex.stop.md",    "skills/release-codex/plugin/skills/see-what-i-see-stop/SKILL.md"),
+    ("codex.history.md", "skills/release-codex/plugin/skills/see-what-i-see-history/SKILL.md"),
+    ("SeeWhatISee.py",            "skills/release-codex/plugin/skills/see-what-i-see/scripts/SeeWhatISee.py", "verbatim"),
+    ("wrappers/SeeWhatISee.sh",   "skills/release-codex/plugin/skills/see-what-i-see/scripts/SeeWhatISee.sh", "verbatim"),
+    ("wrappers/get-latest.sh",    "skills/release-codex/plugin/skills/see-what-i-see/scripts/get-latest.sh", "verbatim"),
+    ("wrappers/watch.codex.sh",   "skills/release-codex/plugin/skills/see-what-i-see-watch/scripts/watch.sh", "verbatim"),
+    ("wrappers/stop.sh",          "skills/release-codex/plugin/skills/see-what-i-see-stop/scripts/stop.sh", "verbatim"),
+    ("wrappers/history.sh",       "skills/release-codex/plugin/skills/see-what-i-see-history/scripts/history.sh", "verbatim"),
 ]
 
 

@@ -87,9 +87,10 @@ agy plugin install https://github.com/jshute96/SeeWhatISee-antigravity
 - `plugin.json` carries a `version`. `agy plugin validate` warns without
   one, because the plugin marketplace in Antigravity doesn't list a
   plugin that has no version.
-- Keep it the same as the Claude plugin's version in `marketplace.json`
-  and the Gemini extension's in `gemini-extension.json`, and bump all
-  three together for each skills release.
+- Keep it the same as the Claude plugin's version in `marketplace.json`,
+  the Gemini extension's in `gemini-extension.json` and the Codex
+  plugin's in `plugin/plugin.json`, and bump them all together for each
+  skills release.
 - Check the release image with
   `agy plugin validate skills/release-antigravity`. It warns that
   `AGENTS.md` is never loaded; that file is for agents working in the
@@ -172,7 +173,7 @@ than the streaming `watch.sh` the generic and Claude bundles use:
 
 ## "Do not read the scripts"
 
-Every Antigravity, Gemini and generic SKILL.md carries an explicit **do not read
-the script** line. Without it, agents on those clients often open and study
+Every Antigravity, Gemini, Codex and generic SKILL.md carries an explicit
+**do not read the script** line. Without it, agents on those clients often open and study
 the shell scripts and `SeeWhatISee.py` before running anything — a large,
 pointless context cost on every invocation.

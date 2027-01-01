@@ -143,9 +143,9 @@ triggering updates. `plugin.json` has no `version` field at all, and
 users don't pick up new code even after a `git pull` — the cached
 plugin directory is keyed on version, so same version = same cache.
 
-The Gemini extension and the Antigravity plugin use the same version
-number. Bump all three together for each skills release (see
-`docs/antigravity-plugin.md`).
+The Gemini extension, the Antigravity plugin and the Codex plugin use
+the same version number. Bump them all together for each skills release
+(see `docs/antigravity-plugin.md` and `docs/codex-plugin.md`).
 
 ### Duplicated description fields
 

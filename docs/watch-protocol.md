@@ -73,6 +73,10 @@ is only one part of:
   long-lived server holds. It decides how the session is stopped, and
   what the Capture page calls it. See
   [Sessions that outlive their process](#sessions-that-outlive-their-process).
+- **`ended`** — `true` when a `--loop` watch ended by itself: it reached
+  its `--idle-minutes` limit, or couldn't send a capture to Codex.
+  Otherwise absent. No further run is due, so `--stop` reports nothing to
+  stop and keeps the record for `--resume`.
 - No version field. A file without one is the shape above; a later
   script can add one if it ever has something to distinguish.
 
@@ -200,9 +204,10 @@ Claude Code's `Monitor` does so after at most 30 minutes, and the agent
 then starts another with `--resume`, until the watch has been idle for
 2 hours (see [cli_commands.md](cli_commands.md)).
 
-- On SIGTERM, a `--loop` run leaves its status file with `pid: null`,
-  its `resumeAfter`, and a lease that has already expired. The Capture
-  page shows no watch, since the agent may be gone for good.
+- On SIGTERM, or when it reaches its `--idle-minutes` limit, a `--loop`
+  run leaves its status file with `pid: null`, its `resumeAfter`, and a
+  lease that has already expired. The Capture page shows no watch, since
+  the agent may be gone for good.
 - Windows ends a process without giving it a chance to do that. So a
   running `--loop` watcher keeps `resumeAfter` up to date as it goes.
 - `--resume` adopts the session in the status file and goes on from its
@@ -210,7 +215,8 @@ then starts another with `--resume`, until the watch has been idle for
   whose session that is, so if another script watcher took the slot in
   the meantime, it continues from that one's place.
 - `--stop` between the two is answered as in any other gap: the request
-  waits, and the `--resume` run exits on entry.
+  waits, and the `--resume` run exits on entry. The exception is a watch
+  marked `ended`, where only the user would resume it.
 - With nothing to resume, it warns and watches as usual. That includes
   a watch that was killed while `log.json` was still empty, where a
   `--stop` before the `--resume` run is lost too.
@@ -219,12 +225,13 @@ then starts another with `--resume`, until the watch has been idle for
 ### Which one restarts a loop: `--after` or `--resume`
 
 Use `--after` when the agent has a timestamp to pass. Use `--resume`
-when the script was killed and the agent may not have one.
+when the script was killed or reached its idle limit, and the agent may
+not have one.
 
 | | `--after <timestamp>` | `--resume` |
 |--|--|--|
-| Used by | the single-shot loops | Claude's streaming watch |
-| Why the script ended | it exits after each capture | `Monitor` killed it at its time limit |
+| Used by | the single-shot loops | the Claude and Codex streaming watches |
+| Why the script ended | it exits after each capture | `Monitor` killed it at its time limit, or it reached its `--idle-minutes` limit |
 | Who keeps the place | the agent, from the last capture it received | the script, in `resumeAfter` |
 | Role of the status file | shows that this run continues the session | also supplies the place |
 
@@ -457,7 +464,8 @@ removal is the script's:
   this run's session — checked, then deleted, so a run claiming the
   slot inside that window is repaired by its next heartbeat. A run acting on a stop request deletes that
   request first, so it can't outlive the session it stopped.
-- **A killed `--loop` run** (SIGTERM): drops `.watch.pid`, and leaves
+- **A `--loop` run that was killed** (SIGTERM) **or reached its idle
+  limit**: drops `.watch.pid`, and leaves
   the status file for a `--resume` run, with `pid: null` and a lease
   that has expired.
 - **End of a run, session continuing**: drops `.watch.pid`, and

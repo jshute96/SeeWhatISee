@@ -7,9 +7,9 @@
 #   diff-skills-templates.sh <client-a> <client-b>
 #
 # The client names are the template filename prefixes in this dir —
-# e.g. claude, gemini, generic, antigravity, mcp-server. So
-# `diff-skills-templates.sh claude gemini` diffs claude.see.md against
-# gemini.see.md, and likewise for .watch/.stop/.history.
+# e.g. claude, gemini, generic, antigravity, codex, mcp-server.
+# So `diff-skills-templates.sh claude gemini` diffs claude.see.md
+# against gemini.see.md, and likewise for .watch/.stop/.history.
 #
 # Pairs where neither side exists are skipped silently. A pair where
 # only one side exists is reported, since that's more often a typo in a

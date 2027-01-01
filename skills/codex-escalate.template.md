@@ -1,0 +1,1 @@
+Run it **outside the sandbox from the start**, with `sandbox_permissions: "require_escalated"`. It can't work inside the sandbox. Set `prefix_rule` to just the script's absolute path, so the user can choose to approve it for future sessions too.

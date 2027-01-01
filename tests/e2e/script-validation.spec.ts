@@ -105,6 +105,26 @@ test.describe('SeeWhatISee.py flag-combo validation', () => {
     );
   });
 
+  test('--codex-queue without --loop errors out', () => {
+    const r = run(['--watch', '--codex-queue']);
+    expect(r.exitCode).toBe(2);
+    expect(r.stderr).toContain('--codex-queue only applies with --watch --loop');
+  });
+
+  test('--idle-minutes without --loop errors out', () => {
+    const r = run(['--watch', '--idle-minutes', '5']);
+    expect(r.exitCode).toBe(2);
+    expect(r.stderr).toContain('--idle-minutes only applies with --watch --loop');
+  });
+
+  for (const minutes of ['0', '-1', 'soon']) {
+    test(`--idle-minutes ${minutes} errors out`, () => {
+      const r = run(['--watch', '--loop', '--idle-minutes', minutes]);
+      expect(r.exitCode).toBe(2);
+      expect(r.stderr).toContain('--idle-minutes needs a positive number');
+    });
+  }
+
   // Unknown flags exit 2 and print the usage block.
   test('unknown option errors with usage', () => {
     const r = run(['--bogus']);
